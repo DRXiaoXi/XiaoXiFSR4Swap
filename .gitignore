@@ -1,0 +1,26 @@
+# Runtime config, state & logs
+config.json
+state.json
+logs/
+
+# Built executables & release installers (published via GitHub Releases)
+XiaoXiFSR4Swap.exe
+dist/
+*.exe
+*.pdb
+
+# Local test fixture outputs & proprietary experiment binaries
+fixtures/game/
+fixtures/run/
+helixsr/
+
+# Backups, temp & IDE files
+*.orig
+*.tmp
+*.old
+*.bak
+*.user
+*.suo
+bin/
+obj/
+.vs/
