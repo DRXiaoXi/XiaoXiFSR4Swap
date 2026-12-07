@@ -426,11 +426,34 @@ namespace XiaoXiFSR4SwapSetup
         private Button _btnClose;
         private bool _done;
         private string _installDir;
+        private float _dpi = 1.0F;
 
         public SetupForm()
         {
             BuildUi();
         }
+
+        private static float DetectDpiScale(Font baseFont)
+        {
+            float s = 1.0F;
+            try
+            {
+                using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    if (g.DpiX > 0) s = g.DpiX / 96.0F;
+                }
+            }
+            catch { }
+            if (baseFont != null)
+            {
+                float fs = baseFont.Height / 16.0F;
+                if (fs > s) s = fs;
+            }
+            if (s < 1.0F) s = 1.0F;
+            return s;
+        }
+
+        private int S(int px) { return (int)Math.Round(px * _dpi); }
 
         private static Icon LoadIcon(int size)
         {
@@ -445,141 +468,146 @@ namespace XiaoXiFSR4SwapSetup
 
         private void BuildUi()
         {
+            SuspendLayout();
+            AutoScaleMode = AutoScaleMode.None;
+            Font = new Font("Microsoft YaHei UI", 9F);
+            _dpi = DetectDpiScale(Font);
+
             Text = Consts.AppName + " 安装程序";
-            ClientSize = new Size(560, 440);
+            ClientSize = new Size(S(610), S(430));
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            Font = new Font("Microsoft YaHei UI", 9F);
             BackColor = Color.FromArgb(248, 249, 251);
             Icon = LoadIcon(0);
 
             Panel header = new Panel();
             header.Location = new Point(0, 0);
-            header.Size = new Size(560, 76);
+            header.Size = new Size(S(610), S(78));
             header.BackColor = Color.White;
             Controls.Add(header);
 
+            int iconPx = Math.Min(256, Math.Max(48, S(48)));
             PictureBox logo = new PictureBox();
-            logo.Location = new Point(16, 14);
-            logo.Size = new Size(48, 48);
+            logo.Location = new Point(S(16), S(15));
+            logo.Size = new Size(S(48), S(48));
             logo.SizeMode = PictureBoxSizeMode.Zoom;
-            logo.Image = new Bitmap(48, 48);
-            using (Graphics g = Graphics.FromImage(logo.Image)) { g.DrawIcon(LoadIcon(48), new Rectangle(0, 0, 48, 48)); }
+            logo.Image = new Bitmap(iconPx, iconPx);
+            using (Graphics g = Graphics.FromImage(logo.Image)) { g.DrawIcon(LoadIcon(iconPx), new Rectangle(0, 0, iconPx, iconPx)); }
             header.Controls.Add(logo);
 
             Label title = new Label();
             title.Text = Consts.AppName + " 安装程序";
             title.Font = new Font("Microsoft YaHei UI", 13F, FontStyle.Bold);
-            title.Location = new Point(76, 12);
+            title.Location = new Point(S(76), S(12));
             title.AutoSize = true;
             header.Controls.Add(title);
 
             Label sub = new Label();
             sub.Text = "三角洲 FSR4 工具 · v" + Consts.Version + " · 作者：" + Consts.Publisher;
             sub.ForeColor = Color.FromArgb(110, 116, 126);
-            sub.Location = new Point(78, 40);
+            sub.Location = new Point(S(78), S(44));
             sub.AutoSize = true;
             header.Controls.Add(sub);
 
             Label lDir = new Label();
             lDir.Text = "安装位置";
-            lDir.Location = new Point(16, 94);
+            lDir.Location = new Point(S(16), S(96));
             lDir.AutoSize = true;
             Controls.Add(lDir);
 
             _txtDir = new TextBox();
-            _txtDir.Location = new Point(92, 90);
-            _txtDir.Size = new Size(376, 25);
+            _txtDir.Location = new Point(S(92), S(92));
+            _txtDir.Size = new Size(S(416), S(25));
             _txtDir.Text = Paths.DefaultDir();
             Controls.Add(_txtDir);
 
             Button browse = new Button();
             browse.Text = "浏览…";
-            browse.Location = new Point(474, 89);
-            browse.Size = new Size(70, 27);
+            browse.Location = new Point(S(514), S(91));
+            browse.Size = new Size(S(80), S(27));
             browse.Click += delegate { Browse(); };
             Controls.Add(browse);
 
-            _chkDesktop = MakeCheck("创建桌面快捷方式", 16, 226, true);
-            _chkStartMenu = MakeCheck("创建开始菜单项", 280, 226, true);
-            _chkAutoStart = MakeCheck("开机自动监视", 16, 250, false);
-            _chkRun = MakeCheck("安装完成后立即运行", 280, 250, true);
-
             GroupBox boxFsr = new GroupBox();
-            boxFsr.Text = "FSR 文件（仅内置 RX 9000 专用 4.1.1 官方签名版；RX 6000/7000 请使用内置 NovaFSR 驱动补丁）";
-            boxFsr.Location = new Point(12, 124);
-            boxFsr.Size = new Size(536, 94);
+            boxFsr.Text = "FSR 文件（方案① · RX 9000 专用 4.1.1 官签）";
+            boxFsr.Location = new Point(S(14), S(128));
+            boxFsr.Size = new Size(S(582), S(96));
             Controls.Add(boxFsr);
 
             _chkSigned411 = new CheckBox();
             _chkSigned411.Text = "FSR 4.1.1 官方签名（27.4 MB · RX 9000 专用）";
-            _chkSigned411.Location = new Point(14, 28);
+            _chkSigned411.Location = new Point(S(14), S(28));
             _chkSigned411.AutoSize = true;
             _chkSigned411.Checked = true;
             boxFsr.Controls.Add(_chkSigned411);
 
             Label lDrvNote = new Label();
             lDrvNote.Text = "全系 A 卡（RX 6000/7000/9000）亦可在软件内启用 NovaFSR 驱动补丁（含 P3 防闪退）";
-            lDrvNote.Location = new Point(14, 58);
-            lDrvNote.Size = new Size(510, 20);
+            lDrvNote.Location = new Point(S(14), S(62));
+            lDrvNote.Size = new Size(S(554), S(22));
             lDrvNote.ForeColor = Color.FromArgb(90, 96, 104);
             boxFsr.Controls.Add(lDrvNote);
 
             Button btnAddFsr = new Button();
             btnAddFsr.Text = "添加自定义 FSR…";
-            btnAddFsr.Location = new Point(386, 22);
-            btnAddFsr.Size = new Size(134, 28);
+            btnAddFsr.Location = new Point(S(418), S(23));
+            btnAddFsr.Size = new Size(S(150), S(28));
             btnAddFsr.Click += delegate { AddCustomFsr(); };
             boxFsr.Controls.Add(btnAddFsr);
 
             _lblCustom = new Label();
             _lblCustom.Text = "";
-            _lblCustom.Location = new Point(304, 28);
-            _lblCustom.Size = new Size(80, 20);
+            _lblCustom.Location = new Point(S(334), S(29));
+            _lblCustom.Size = new Size(S(80), S(20));
             _lblCustom.ForeColor = Color.FromArgb(110, 116, 126);
             boxFsr.Controls.Add(_lblCustom);
+
+            _chkDesktop = MakeCheck("创建桌面快捷方式", 16, 236, true);
+            _chkStartMenu = MakeCheck("创建开始菜单项", 300, 236, true);
+            _chkAutoStart = MakeCheck("开机自动监视", 16, 262, false);
+            _chkRun = MakeCheck("安装完成后立即运行", 300, 262, true);
 
             Label tip = new Label();
             tip.Text = "使用提示：安装后打开程序（自动进入监视），再从 WeGame 点「开始游戏」即可。\r\n" +
                        "FSR 文件放在安装目录 fsr\\ 下，程序启动时自动识别并在下拉框里供你选择。";
             tip.ForeColor = Color.FromArgb(90, 96, 104);
-            tip.Location = new Point(16, 280);
-            tip.Size = new Size(528, 34);
+            tip.Location = new Point(S(16), S(292));
+            tip.Size = new Size(S(578), S(42));
             Controls.Add(tip);
 
             _bar = new ProgressBar();
-            _bar.Location = new Point(16, 320);
-            _bar.Size = new Size(528, 14);
+            _bar.Location = new Point(S(16), S(340));
+            _bar.Size = new Size(S(578), S(14));
             _bar.Style = ProgressBarStyle.Continuous;
             Controls.Add(_bar);
 
             _lblStatus = new Label();
             _lblStatus.Text = "准备就绪";
             _lblStatus.ForeColor = Color.FromArgb(70, 76, 86);
-            _lblStatus.Location = new Point(16, 338);
-            _lblStatus.Size = new Size(400, 22);
+            _lblStatus.Location = new Point(S(16), S(359));
+            _lblStatus.Size = new Size(S(420), S(22));
             Controls.Add(_lblStatus);
 
             LinkLabel lnkRepo = new LinkLabel();
-            lnkRepo.Text = "GitHub 仓库";
-            lnkRepo.Location = new Point(16, 375);
+            lnkRepo.Text = "GitHub 开源仓库";
+            lnkRepo.Location = new Point(S(16), S(391));
             lnkRepo.AutoSize = true;
             lnkRepo.LinkClicked += delegate { OpenUrl(Consts.ProjectGitHubUrl); };
             Controls.Add(lnkRepo);
 
             LinkLabel lnkBili = new LinkLabel();
             lnkBili.Text = "作者 B站主页（" + Consts.Publisher + "）";
-            lnkBili.Location = new Point(112, 375);
+            lnkBili.Location = new Point(S(136), S(391));
             lnkBili.AutoSize = true;
             lnkBili.LinkClicked += delegate { OpenUrl(Consts.AuthorBilibiliUrl); };
             Controls.Add(lnkBili);
 
             _btnInstall = new Button();
             _btnInstall.Text = "安装";
-            _btnInstall.Location = new Point(392, 368);
-            _btnInstall.Size = new Size(74, 30);
+            _btnInstall.Location = new Point(S(434), S(385));
+            _btnInstall.Size = new Size(S(76), S(30));
             _btnInstall.BackColor = Color.FromArgb(0, 120, 212);
             _btnInstall.ForeColor = Color.White;
             _btnInstall.FlatStyle = FlatStyle.Flat;
@@ -589,13 +617,15 @@ namespace XiaoXiFSR4SwapSetup
 
             _btnClose = new Button();
             _btnClose.Text = _done ? "完成" : "取消";
-            _btnClose.Location = new Point(474, 368);
-            _btnClose.Size = new Size(70, 30);
+            _btnClose.Location = new Point(S(518), S(385));
+            _btnClose.Size = new Size(S(76), S(30));
             _btnClose.DialogResult = DialogResult.Cancel;
             _btnClose.Click += delegate { Close(); };
             Controls.Add(_btnClose);
             AcceptButton = _btnInstall;
             CancelButton = _btnClose;
+            ResumeLayout(false);
+            PerformLayout();
         }
 
         private static void OpenUrl(string url)
@@ -613,7 +643,7 @@ namespace XiaoXiFSR4SwapSetup
         {
             CheckBox c = new CheckBox();
             c.Text = text;
-            c.Location = new Point(x, y);
+            c.Location = new Point(S(x), S(y));
             c.AutoSize = true;
             c.Checked = value;
             Controls.Add(c);
@@ -725,6 +755,7 @@ namespace XiaoXiFSR4SwapSetup
         private ProgressBar _bar;
         private Button _btn;
         private readonly string _dir;
+        private float _dpi = 1.0F;
 
         public UninstallForm(string dir)
         {
@@ -732,46 +763,72 @@ namespace XiaoXiFSR4SwapSetup
             BuildUi();
         }
 
+        private int S(int px) { return (int)Math.Round(px * _dpi); }
+
+        private static float DetectDpiScale(Font baseFont)
+        {
+            float s = 1.0F;
+            try
+            {
+                using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    if (g.DpiX > 0) s = g.DpiX / 96.0F;
+                }
+            }
+            catch { }
+            if (baseFont != null)
+            {
+                float fs = baseFont.Height / 16.0F;
+                if (fs > s) s = fs;
+            }
+            if (s < 1.0F) s = 1.0F;
+            return s;
+        }
+
         private void BuildUi()
         {
+            SuspendLayout();
+            AutoScaleMode = AutoScaleMode.None;
+            Font = new Font("Microsoft YaHei UI", 9F);
+            _dpi = DetectDpiScale(Font);
+
             Text = "卸载 " + Consts.AppName;
-            ClientSize = new Size(460, 230);
+            ClientSize = new Size(S(480), S(246));
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            Font = new Font("Microsoft YaHei UI", 9F);
 
             Label title = new Label();
             title.Text = "卸载 " + Consts.AppName;
             title.Font = new Font("Microsoft YaHei UI", 12F, FontStyle.Bold);
-            title.Location = new Point(16, 14);
+            title.Location = new Point(S(16), S(14));
             title.AutoSize = true;
             Controls.Add(title);
 
             Label info = new Label();
-            info.Text = "安装位置：" + _dir + "\r\n\r\n卸载前会先把游戏目录里的 FSR 3.1.4 原文件还原（如果当前处于替换状态），\r\n" +
-                        "再删除快捷方式、注册表项与程序文件。";
-            info.Location = new Point(18, 48);
-            info.Size = new Size(424, 70);
+            info.Text = "安装位置：" + _dir + "\r\n\r\n卸载前会自动还原游戏目录原版 DLL（若处于替换状态），\r\n" +
+                        "并检查恢复 NovaFSR 驱动补丁，随后清理快捷方式、注册表与程序文件。";
+            info.Location = new Point(S(18), S(50));
+            info.Size = new Size(S(444), S(78));
             info.ForeColor = Color.FromArgb(80, 86, 94);
             Controls.Add(info);
 
             _bar = new ProgressBar();
-            _bar.Location = new Point(18, 130);
-            _bar.Size = new Size(424, 14);
+            _bar.Location = new Point(S(18), S(138));
+            _bar.Size = new Size(S(444), S(14));
             Controls.Add(_bar);
 
             _lblStatus = new Label();
             _lblStatus.Text = "准备卸载";
-            _lblStatus.Location = new Point(18, 150);
-            _lblStatus.Size = new Size(300, 20);
+            _lblStatus.Location = new Point(S(18), S(158));
+            _lblStatus.Size = new Size(S(320), S(22));
             Controls.Add(_lblStatus);
 
             _btn = new Button();
             _btn.Text = "卸载";
-            _btn.Location = new Point(368, 180);
-            _btn.Size = new Size(74, 30);
+            _btn.Location = new Point(S(386), S(194));
+            _btn.Size = new Size(S(76), S(30));
             _btn.BackColor = Color.FromArgb(196, 43, 28);
             _btn.ForeColor = Color.White;
             _btn.FlatStyle = FlatStyle.Flat;
@@ -781,13 +838,15 @@ namespace XiaoXiFSR4SwapSetup
 
             Button cancel = new Button();
             cancel.Text = "取消";
-            cancel.Location = new Point(288, 180);
-            cancel.Size = new Size(70, 30);
+            cancel.Location = new Point(S(302), S(194));
+            cancel.Size = new Size(S(76), S(30));
             cancel.DialogResult = DialogResult.Cancel;
             Controls.Add(cancel);
 
             AcceptButton = _btn;
             CancelButton = cancel;
+            ResumeLayout(false);
+            PerformLayout();
         }
 
         private void DoUninstall()

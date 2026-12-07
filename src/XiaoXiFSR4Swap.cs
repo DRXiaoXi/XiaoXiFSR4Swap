@@ -3226,42 +3226,70 @@ namespace XiaoXiFSR4Swap
         private const string AuthorName = "逐梦之子-晓夕";
         private const string AuthorBilibiliUrl = "https://space.bilibili.com/630440925";
         private const string ProjectGitHubUrl = "https://github.com/DRXiaoXi/XiaoXiFSR4Swap";
+        private float _dpi = 1.0F;
+
+        private static float DetectDpiScale(Font baseFont)
+        {
+            float s = 1.0F;
+            try
+            {
+                using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    if (g.DpiX > 0) s = g.DpiX / 96.0F;
+                }
+            }
+            catch { }
+            if (baseFont != null)
+            {
+                float fs = baseFont.Height / 16.0F;
+                if (fs > s) s = fs;
+            }
+            if (s < 1.0F) s = 1.0F;
+            return s;
+        }
+
+        private int S(int px) { return (int)Math.Round(px * _dpi); }
 
         private void BuildUi()
         {
-            Text = "XiaoXiFSR4Swap v" + AppVersion + " · 三角洲 FSR4 工具（by " + AuthorName + "）";
-            ClientSize = new Size(780, 796);
-            MinimumSize = new Size(700, 720);
-            StartPosition = FormStartPosition.CenterScreen;
+            SuspendLayout();
+            AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Microsoft YaHei UI", 9F);
+            _dpi = DetectDpiScale(Font);
+
+            Text = "XiaoXiFSR4Swap v" + AppVersion + " · 三角洲 FSR4 工具（by " + AuthorName + "）";
+            ClientSize = new Size(S(800), S(736));
+            MinimumSize = new Size(S(740), S(660));
+            StartPosition = FormStartPosition.CenterScreen;
             Icon = LoadAppIcon(0);
             BackColor = Color.FromArgb(248, 249, 251);
 
             // 头部
             Panel header = new Panel();
-            header.Location = new Point(12, 10);
-            header.Size = new Size(756, 54);
+            header.Location = new Point(S(12), S(10));
+            header.Size = new Size(S(776), S(56));
             header.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             Controls.Add(header);
 
+            int iconPx = Math.Min(256, Math.Max(48, S(48)));
             PictureBox logo = new PictureBox();
-            logo.Location = new Point(0, 2);
-            logo.Size = new Size(48, 48);
+            logo.Location = new Point(0, S(2));
+            logo.Size = new Size(S(48), S(48));
             logo.SizeMode = PictureBoxSizeMode.Zoom;
-            logo.Image = new Bitmap(48, 48);
-            using (Graphics g = Graphics.FromImage(logo.Image)) { g.DrawIcon(LoadAppIcon(48), new Rectangle(0, 0, 48, 48)); }
+            logo.Image = new Bitmap(iconPx, iconPx);
+            using (Graphics g = Graphics.FromImage(logo.Image)) { g.DrawIcon(LoadAppIcon(iconPx), new Rectangle(0, 0, iconPx, iconPx)); }
             header.Controls.Add(logo);
 
             Label title = new Label();
             title.Text = "XiaoXiFSR4Swap v" + AppVersion;
             title.Font = new Font("Microsoft YaHei UI", 14F, FontStyle.Bold);
-            title.Location = new Point(58, 0);
+            title.Location = new Point(S(58), 0);
             title.AutoSize = true;
             header.Controls.Add(title);
 
             LinkLabel lnkAuthor = new LinkLabel();
             lnkAuthor.Text = "作者：" + AuthorName + "（B站）";
-            lnkAuthor.Location = new Point(304, 7);
+            lnkAuthor.Location = new Point(S(304), S(8));
             lnkAuthor.AutoSize = true;
             lnkAuthor.LinkBehavior = LinkBehavior.HoverUnderline;
             lnkAuthor.LinkClicked += delegate { OpenUrl(AuthorBilibiliUrl); };
@@ -3269,13 +3297,13 @@ namespace XiaoXiFSR4Swap
 
             LinkLabel lnkRepo = new LinkLabel();
             lnkRepo.Text = "GitHub 仓库";
-            lnkRepo.Location = new Point(512, 7);
+            lnkRepo.Location = new Point(S(500), S(8));
             lnkRepo.AutoSize = true;
             lnkRepo.LinkBehavior = LinkBehavior.HoverUnderline;
             lnkRepo.LinkClicked += delegate { OpenUrl(ProjectGitHubUrl); };
             header.Controls.Add(lnkRepo);
 
-            Button btnHeaderCredits = MakeButton("鸣谢与使用须知", 636, 4, 118, 28, Color.FromArgb(240, 244, 250), Color.FromArgb(0, 84, 148));
+            Button btnHeaderCredits = MakeButton("鸣谢与使用须知", 648, 4, 126, 28, Color.FromArgb(240, 244, 250), Color.FromArgb(0, 84, 148));
             btnHeaderCredits.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnHeaderCredits.Click += delegate { ShowCreditsDialog(); };
             header.Controls.Add(btnHeaderCredits);
@@ -3283,59 +3311,59 @@ namespace XiaoXiFSR4Swap
             Label subtitle = new Label();
             subtitle.Text = "方案① RX 9000 专用 4.1.1 官签启动替换（退即还原） ｜ 方案② 全系 A 卡 NovaFSR 驱动补丁（P2+P3 防闪退）";
             subtitle.ForeColor = Color.FromArgb(110, 116, 126);
-            subtitle.Location = new Point(60, 32);
+            subtitle.Location = new Point(S(60), S(34));
             subtitle.AutoSize = true;
             header.Controls.Add(subtitle);
 
             // 文件区
             GroupBox boxFile = new GroupBox();
             boxFile.Text = "方案①：RX 9000 专用 FSR 4.1.1 文件替换（不改系统驱动）";
-            boxFile.Location = new Point(12, 70);
-            boxFile.Size = new Size(756, 174);
+            boxFile.Location = new Point(S(12), S(72));
+            boxFile.Size = new Size(S(776), S(178));
             boxFile.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             Controls.Add(boxFile);
 
             Label l1 = new Label();
             l1.Text = "游戏目录";
-            l1.Location = new Point(14, 29);
+            l1.Location = new Point(S(14), S(29));
             l1.AutoSize = true;
             boxFile.Controls.Add(l1);
 
             _txtGame = new TextBox();
-            _txtGame.Location = new Point(92, 25);
-            _txtGame.Size = new Size(494, 25);
+            _txtGame.Location = new Point(S(92), S(25));
+            _txtGame.Size = new Size(S(508), S(25));
             _txtGame.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             boxFile.Controls.Add(_txtGame);
 
             Button btnBrowseGame = new Button();
             btnBrowseGame.Text = "浏览…";
-            btnBrowseGame.Location = new Point(592, 24);
-            btnBrowseGame.Size = new Size(68, 27);
+            btnBrowseGame.Location = new Point(S(606), S(24));
+            btnBrowseGame.Size = new Size(S(72), S(27));
             btnBrowseGame.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnBrowseGame.Click += delegate { BrowseGame(); };
             boxFile.Controls.Add(btnBrowseGame);
 
             Button btnDetect = new Button();
             btnDetect.Text = "自动探测";
-            btnDetect.Location = new Point(666, 24);
-            btnDetect.Size = new Size(78, 27);
+            btnDetect.Location = new Point(S(684), S(24));
+            btnDetect.Size = new Size(S(78), S(27));
             btnDetect.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnDetect.Click += delegate { DetectGame(); };
             boxFile.Controls.Add(btnDetect);
 
             Label l2 = new Label();
             l2.Text = "FSR4 版本";
-            l2.Location = new Point(14, 62);
+            l2.Location = new Point(S(14), S(62));
             l2.AutoSize = true;
             boxFile.Controls.Add(l2);
 
             _cboVariant = new ComboBox();
             _cboVariant.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cboVariant.Location = new Point(92, 58);
-            _cboVariant.Size = new Size(494, 25);
+            _cboVariant.Location = new Point(S(92), S(58));
+            _cboVariant.Size = new Size(S(508), S(25));
             _cboVariant.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _cboVariant.DrawMode = DrawMode.OwnerDrawFixed;
-            _cboVariant.ItemHeight = 20;
+            _cboVariant.ItemHeight = S(22);
             _cboVariant.DrawItem += delegate(object s, DrawItemEventArgs e)
             {
                 if (e.Index < 0) return;
@@ -3352,22 +3380,22 @@ namespace XiaoXiFSR4Swap
 
             Button btnBrowseSource = new Button();
             btnBrowseSource.Text = "选文件…";
-            btnBrowseSource.Location = new Point(592, 57);
-            btnBrowseSource.Size = new Size(152, 27);
+            btnBrowseSource.Location = new Point(S(606), S(57));
+            btnBrowseSource.Size = new Size(S(156), S(27));
             btnBrowseSource.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnBrowseSource.Click += delegate { BrowseSource(); };
             boxFile.Controls.Add(btnBrowseSource);
 
             _lblRisk = new Label();
-            _lblRisk.Location = new Point(92, 86);
-            _lblRisk.Size = new Size(650, 20);
+            _lblRisk.Location = new Point(S(92), S(88));
+            _lblRisk.Size = new Size(S(668), S(20));
             _lblRisk.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _lblRisk.Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
             boxFile.Controls.Add(_lblRisk);
 
             _lblInfo = new Label();
-            _lblInfo.Location = new Point(14, 108);
-            _lblInfo.Size = new Size(730, 58);
+            _lblInfo.Location = new Point(S(14), S(110));
+            _lblInfo.Size = new Size(S(748), S(60));
             _lblInfo.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _lblInfo.ForeColor = Color.FromArgb(70, 76, 86);
             boxFile.Controls.Add(_lblInfo);
@@ -3375,30 +3403,30 @@ namespace XiaoXiFSR4Swap
             // 操作区
             GroupBox boxAction = new GroupBox();
             boxAction.Text = "方案① 操作";
-            boxAction.Location = new Point(12, 250);
-            boxAction.Size = new Size(756, 114);
+            boxAction.Location = new Point(S(12), S(256));
+            boxAction.Size = new Size(S(776), S(114));
             boxAction.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             Controls.Add(boxAction);
 
-            Button btnWatch = MakeButton("开始监视（从 WeGame 启动游戏）", 14, 26, 240, 34, Color.FromArgb(0, 120, 212), Color.White);
+            Button btnWatch = MakeButton("开始监视（从 WeGame 启动游戏）", 14, 26, 248, 34, Color.FromArgb(0, 120, 212), Color.White);
             btnWatch.Click += delegate { StartWatch(); };
             boxAction.Controls.Add(btnWatch);
 
-            Button btnArm = MakeButton("立即替换", 262, 26, 94, 34, Color.FromArgb(232, 244, 255), Color.FromArgb(0, 80, 160));
+            Button btnArm = MakeButton("立即替换", 270, 26, 94, 34, Color.FromArgb(232, 244, 255), Color.FromArgb(0, 80, 160));
             btnArm.Click += delegate { ArmNow(); };
             boxAction.Controls.Add(btnArm);
 
-            Button btnStop = MakeButton("停止监视", 364, 26, 94, 34, Color.FromArgb(238, 240, 244), Color.FromArgb(30, 34, 40));
+            Button btnStop = MakeButton("停止监视", 372, 26, 94, 34, Color.FromArgb(238, 240, 244), Color.FromArgb(30, 34, 40));
             btnStop.Click += delegate { StopWatch(); };
             boxAction.Controls.Add(btnStop);
 
-            Button btnRestore = MakeButton("立即还原", 466, 26, 94, 34, Color.FromArgb(255, 244, 229), Color.FromArgb(140, 80, 0));
+            Button btnRestore = MakeButton("立即还原", 474, 26, 94, 34, Color.FromArgb(255, 244, 229), Color.FromArgb(140, 80, 0));
             btnRestore.Click += delegate { RestoreNow(); };
             boxAction.Controls.Add(btnRestore);
 
             _chkAutoStart = new CheckBox();
             _chkAutoStart.Text = "开机自动监视";
-            _chkAutoStart.Location = new Point(576, 33);
+            _chkAutoStart.Location = new Point(S(586), S(33));
             _chkAutoStart.AutoSize = true;
             _chkAutoStart.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _chkAutoStart.CheckedChanged += delegate { OnAutoStartChanged(); };
@@ -3407,13 +3435,13 @@ namespace XiaoXiFSR4Swap
             // 延迟设置行
             Label lDelay1 = new Label();
             lDelay1.Text = "启动后延迟";
-            lDelay1.Location = new Point(14, 76);
+            lDelay1.Location = new Point(S(14), S(76));
             lDelay1.AutoSize = true;
             boxAction.Controls.Add(lDelay1);
 
             _numSwapDelay = new NumericUpDown();
-            _numSwapDelay.Location = new Point(92, 72);
-            _numSwapDelay.Size = new Size(62, 25);
+            _numSwapDelay.Location = new Point(S(94), S(72));
+            _numSwapDelay.Size = new Size(S(64), S(25));
             _numSwapDelay.DecimalPlaces = 1;
             _numSwapDelay.Increment = 0.5M;
             _numSwapDelay.Minimum = 0M;
@@ -3423,13 +3451,13 @@ namespace XiaoXiFSR4Swap
 
             Label lDelay2 = new Label();
             lDelay2.Text = "秒    退出后延迟";
-            lDelay2.Location = new Point(160, 76);
+            lDelay2.Location = new Point(S(164), S(76));
             lDelay2.AutoSize = true;
             boxAction.Controls.Add(lDelay2);
 
             _numRestoreDelay = new NumericUpDown();
-            _numRestoreDelay.Location = new Point(268, 72);
-            _numRestoreDelay.Size = new Size(62, 25);
+            _numRestoreDelay.Location = new Point(S(274), S(72));
+            _numRestoreDelay.Size = new Size(S(64), S(25));
             _numRestoreDelay.DecimalPlaces = 1;
             _numRestoreDelay.Increment = 0.5M;
             _numRestoreDelay.Minimum = 0M;
@@ -3439,7 +3467,7 @@ namespace XiaoXiFSR4Swap
 
             Label lDelayHint = new Label();
             lDelayHint.Text = "秒（仅作用于「开始监视」模式；启动延迟过大可能错过 DLL 加载）";
-            lDelayHint.Location = new Point(340, 76);
+            lDelayHint.Location = new Point(S(346), S(76));
             lDelayHint.AutoSize = true;
             lDelayHint.ForeColor = Color.FromArgb(120, 126, 134);
             boxAction.Controls.Add(lDelayHint);
@@ -3447,30 +3475,30 @@ namespace XiaoXiFSR4Swap
             // NovaFSR 驱动补丁与系统维护区
             GroupBox boxDriver = new GroupBox();
             boxDriver.Text = "方案②：NovaFSR 驱动补丁与维护工具（全系 A 卡 RX 6000/7000/9000 · 免换游戏 DLL）";
-            boxDriver.Location = new Point(12, 370);
-            boxDriver.Size = new Size(756, 146);
+            boxDriver.Location = new Point(S(12), S(376));
+            boxDriver.Size = new Size(S(776), S(150));
             boxDriver.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             Controls.Add(boxDriver);
 
             _lblDriverStatus = new Label();
             _lblDriverStatus.Text = "正在检测 amdxcffx64.dll…";
-            _lblDriverStatus.Location = new Point(14, 26);
-            _lblDriverStatus.Size = new Size(448, 22);
+            _lblDriverStatus.Location = new Point(S(14), S(26));
+            _lblDriverStatus.Size = new Size(S(462), S(22));
             _lblDriverStatus.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _lblDriverStatus.Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
             boxDriver.Controls.Add(_lblDriverStatus);
 
-            _btnDriverApply = MakeButton("启用驱动补丁", 470, 20, 102, 28, Color.FromArgb(232, 244, 255), Color.FromArgb(0, 80, 160));
+            _btnDriverApply = MakeButton("启用驱动补丁", 482, 20, 104, 28, Color.FromArgb(232, 244, 255), Color.FromArgb(0, 80, 160));
             _btnDriverApply.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _btnDriverApply.Click += delegate { RunDriverPatchAction(true); };
             boxDriver.Controls.Add(_btnDriverApply);
 
-            _btnDriverRestore = MakeButton("恢复原版驱动", 578, 20, 102, 28, Color.FromArgb(255, 244, 229), Color.FromArgb(140, 80, 0));
+            _btnDriverRestore = MakeButton("恢复原版驱动", 592, 20, 104, 28, Color.FromArgb(255, 244, 229), Color.FromArgb(140, 80, 0));
             _btnDriverRestore.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _btnDriverRestore.Click += delegate { RunDriverPatchAction(false); };
             boxDriver.Controls.Add(_btnDriverRestore);
 
-            Button btnDriverRefresh = MakeButton("刷新", 686, 20, 56, 28, Color.FromArgb(238, 240, 244), Color.FromArgb(30, 34, 40));
+            Button btnDriverRefresh = MakeButton("刷新", 702, 20, 60, 28, Color.FromArgb(238, 240, 244), Color.FromArgb(30, 34, 40));
             btnDriverRefresh.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnDriverRefresh.Click += delegate { RefreshDriverStatus(); };
             boxDriver.Controls.Add(btnDriverRefresh);
@@ -3478,34 +3506,34 @@ namespace XiaoXiFSR4Swap
             _chkDriverP3 = new CheckBox();
             _chkDriverP3.Text = "注入三角洲防闪退内核修复（P3 · 修复进图/改分辨率/切屏闪退）";
             _chkDriverP3.Checked = true;
-            _chkDriverP3.Location = new Point(14, 54);
+            _chkDriverP3.Location = new Point(S(14), S(55));
             _chkDriverP3.AutoSize = true;
             boxDriver.Controls.Add(_chkDriverP3);
 
             _chkDriverBootHeal = new CheckBox();
             _chkDriverBootHeal.Text = "重启自动恢复原版驱动（黑屏掉驱动自愈）";
             _chkDriverBootHeal.Checked = true;
-            _chkDriverBootHeal.Location = new Point(448, 54);
+            _chkDriverBootHeal.Location = new Point(S(460), S(55));
             _chkDriverBootHeal.AutoSize = true;
             boxDriver.Controls.Add(_chkDriverBootHeal);
 
-            _btnWuBlock = MakeButton("禁止系统自动更新驱动", 14, 82, 210, 28, Color.FromArgb(240, 244, 250), Color.FromArgb(30, 34, 40));
+            _btnWuBlock = MakeButton("禁止系统自动更新驱动", 14, 84, 224, 28, Color.FromArgb(240, 244, 250), Color.FromArgb(30, 34, 40));
             _btnWuBlock.Click += delegate { ToggleWuDriverBlock(); };
             boxDriver.Controls.Add(_btnWuBlock);
 
-            Button btnClearCache = MakeButton("清理着色器缓存（三角洲 PSOCache + AMD）", 232, 82, 290, 28, Color.FromArgb(240, 248, 244), Color.FromArgb(16, 104, 56));
+            Button btnClearCache = MakeButton("清理着色器缓存（三角洲 PSOCache + AMD）", 246, 84, 300, 28, Color.FromArgb(240, 248, 244), Color.FromArgb(16, 104, 56));
             btnClearCache.Click += delegate { ClearShaderCachesUi(); };
             boxDriver.Controls.Add(btnClearCache);
 
-            Button btnGuide = MakeButton("DDU 教程与鸣谢名单", 530, 82, 212, 28, Color.FromArgb(250, 245, 255), Color.FromArgb(92, 45, 145));
+            Button btnGuide = MakeButton("DDU 教程与鸣谢名单", 554, 84, 208, 28, Color.FromArgb(250, 245, 255), Color.FromArgb(92, 45, 145));
             btnGuide.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnGuide.Click += delegate { ShowCreditsDialog(); };
             boxDriver.Controls.Add(btnGuide);
 
             Label lDriverWarn = new Label();
-            lDriverWarn.Text = "⚠ 首次启用前建议：先用 DDU 卸载重装驱动 → 清理着色器缓存并重预热 → 确保游戏运行在 DX12 模式（修改驱动会临时失去官签）。";
-            lDriverWarn.Location = new Point(14, 118);
-            lDriverWarn.Size = new Size(730, 20);
+            lDriverWarn.Text = "⚠ 首次启用前建议：先 DDU 卸载重装驱动 → 清理着色器缓存并重预热 → 确保 DX12 模式（改驱动将临时失去官签）。";
+            lDriverWarn.Location = new Point(S(14), S(120));
+            lDriverWarn.Size = new Size(S(748), S(22));
             lDriverWarn.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             lDriverWarn.ForeColor = Color.FromArgb(165, 80, 20);
             boxDriver.Controls.Add(lDriverWarn);
@@ -3513,14 +3541,14 @@ namespace XiaoXiFSR4Swap
             // 日志
             GroupBox boxLog = new GroupBox();
             boxLog.Text = "运行日志";
-            boxLog.Location = new Point(12, 522);
-            boxLog.Size = new Size(756, 232);
+            boxLog.Location = new Point(S(12), S(532));
+            boxLog.Size = new Size(S(776), S(166));
             boxLog.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             Controls.Add(boxLog);
 
             _rtb = new RichTextBox();
-            _rtb.Location = new Point(12, 24);
-            _rtb.Size = new Size(732, 196);
+            _rtb.Location = new Point(S(12), S(24));
+            _rtb.Size = new Size(S(752), S(130));
             _rtb.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             _rtb.ReadOnly = true;
             _rtb.BackColor = Color.White;
@@ -3562,6 +3590,22 @@ namespace XiaoXiFSR4Swap
             _timer.Tick += delegate { RefreshStats(); };
             _timer.Start();
 
+            ResumeLayout(false);
+            PerformLayout();
+
+            // 避免高 DPI + 较小分辨率屏幕时主窗口超出工作区
+            try
+            {
+                Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+                int maxW = Math.Max(400, wa.Width - 24);
+                int maxH = Math.Max(400, wa.Height - 24);
+                if (MinimumSize.Width > maxW || MinimumSize.Height > maxH)
+                    MinimumSize = new Size(Math.Min(MinimumSize.Width, maxW), Math.Min(MinimumSize.Height, maxH));
+                if (Width > maxW) Width = maxW;
+                if (Height > maxH) Height = maxH;
+            }
+            catch { }
+
             FormClosing += OnFormClosing;
             Load += delegate
             {
@@ -3587,12 +3631,12 @@ namespace XiaoXiFSR4Swap
 
         public bool StartHidden;
 
-        private static Button MakeButton(string text, int x, int y, int w, int h, Color back, Color fore)
+        private Button MakeButton(string text, int x, int y, int w, int h, Color back, Color fore)
         {
             Button b = new Button();
             b.Text = text;
-            b.Location = new Point(x, y);
-            b.Size = new Size(w, h);
+            b.Location = new Point(S(x), S(y));
+            b.Size = new Size(S(w), S(h));
             b.FlatStyle = FlatStyle.Flat;
             b.FlatAppearance.BorderSize = 1;
             b.FlatAppearance.BorderColor = Color.FromArgb(210, 214, 220);
@@ -3959,64 +4003,66 @@ namespace XiaoXiFSR4Swap
         {
             using (Form dlg = new Form())
             {
+                dlg.SuspendLayout();
+                dlg.AutoScaleMode = AutoScaleMode.None;
+                dlg.Font = new Font("Microsoft YaHei UI", 9F);
                 dlg.Text = "关于、使用须知与鸣谢 · XiaoXiFSR4Swap v" + AppVersion;
-                dlg.ClientSize = new Size(580, 502);
+                dlg.ClientSize = new Size(S(600), S(524));
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.MaximizeBox = false;
                 dlg.MinimizeBox = false;
                 dlg.StartPosition = FormStartPosition.CenterParent;
-                dlg.Font = new Font("Microsoft YaHei UI", 9F);
                 dlg.BackColor = Color.FromArgb(248, 249, 251);
                 dlg.Icon = Icon;
 
                 GroupBox gAuthor = new GroupBox();
                 gAuthor.Text = "作者与开源仓库";
-                gAuthor.Location = new Point(14, 12);
-                gAuthor.Size = new Size(552, 92);
+                gAuthor.Location = new Point(S(14), S(12));
+                gAuthor.Size = new Size(S(572), S(100));
                 dlg.Controls.Add(gAuthor);
 
                 Label lAuthor = new Label();
                 lAuthor.Text = "作者：" + AuthorName + "    ｜    版本：v" + AppVersion + "    ｜    开源协议：GNU GPL-3.0";
                 lAuthor.Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
-                lAuthor.Location = new Point(14, 24);
+                lAuthor.Location = new Point(S(14), S(24));
                 lAuthor.AutoSize = true;
                 gAuthor.Controls.Add(lAuthor);
 
                 Label lBili = new Label();
                 lBili.Text = "B站主页：";
-                lBili.Location = new Point(14, 48);
+                lBili.Location = new Point(S(14), S(50));
                 lBili.AutoSize = true;
                 gAuthor.Controls.Add(lBili);
 
                 LinkLabel lnkBili = new LinkLabel();
                 lnkBili.Text = AuthorBilibiliUrl;
-                lnkBili.Location = new Point(84, 48);
+                lnkBili.Location = new Point(S(88), S(50));
                 lnkBili.AutoSize = true;
                 lnkBili.LinkClicked += delegate { OpenUrl(AuthorBilibiliUrl); };
                 gAuthor.Controls.Add(lnkBili);
 
                 Label lGit = new Label();
                 lGit.Text = "GitHub：";
-                lGit.Location = new Point(14, 68);
+                lGit.Location = new Point(S(14), S(74));
                 lGit.AutoSize = true;
                 gAuthor.Controls.Add(lGit);
 
                 LinkLabel lnkGit = new LinkLabel();
                 lnkGit.Text = ProjectGitHubUrl;
-                lnkGit.Location = new Point(84, 68);
+                lnkGit.Location = new Point(S(88), S(74));
                 lnkGit.AutoSize = true;
                 lnkGit.LinkClicked += delegate { OpenUrl(ProjectGitHubUrl); };
                 gAuthor.Controls.Add(lnkGit);
 
                 GroupBox gGuide = new GroupBox();
                 gGuide.Text = "驱动补丁首次启用前必看建议";
-                gGuide.Location = new Point(14, 114);
-                gGuide.Size = new Size(552, 152);
+                gGuide.Location = new Point(S(14), S(122));
+                gGuide.Size = new Size(S(572), S(160));
                 dlg.Controls.Add(gGuide);
 
                 Label lGuide = new Label();
-                lGuide.Location = new Point(14, 24);
-                lGuide.Size = new Size(524, 118);
+                lGuide.Location = new Point(S(14), S(24));
+                lGuide.Size = new Size(S(544), S(126));
                 lGuide.ForeColor = Color.FromArgb(40, 44, 52);
                 lGuide.Text =
                     "1. 强烈建议先使用 DDU（Display Driver Uninstaller）彻底卸载旧显卡驱动，再重新安装\r\n" +
@@ -4029,20 +4075,20 @@ namespace XiaoXiFSR4Swap
 
                 GroupBox gThanks = new GroupBox();
                 gThanks.Text = "特别鸣谢（点击链接可打开开源项目主页）";
-                gThanks.Location = new Point(14, 276);
-                gThanks.Size = new Size(552, 160);
+                gThanks.Location = new Point(S(14), S(292));
+                gThanks.Size = new Size(S(572), S(168));
                 dlg.Controls.Add(gThanks);
 
                 Label lT1 = new Label();
                 lT1.Text = "• B站：哈哈大王dy  （AMD 驱动公钥签名校验补丁原思路与特征码）";
                 lT1.Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
-                lT1.Location = new Point(14, 26);
+                lT1.Location = new Point(S(14), S(26));
                 lT1.AutoSize = true;
                 gThanks.Controls.Add(lT1);
 
                 LinkLabel lnk1 = new LinkLabel();
                 lnk1.Text = "https://github.com/pymoni/AMD-FSR4-Patch";
-                lnk1.Location = new Point(26, 48);
+                lnk1.Location = new Point(S(26), S(50));
                 lnk1.AutoSize = true;
                 lnk1.LinkClicked += delegate { OpenUrl("https://github.com/pymoni/AMD-FSR4-Patch"); };
                 gThanks.Controls.Add(lnk1);
@@ -4050,13 +4096,13 @@ namespace XiaoXiFSR4Swap
                 Label lT2 = new Label();
                 lT2.Text = "• B站：时一Five  （NovaFSR 开源方案：P3 三角洲防闪退内核修复 / SDDL / 自愈机制，GPL-3.0）";
                 lT2.Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
-                lT2.Location = new Point(14, 82);
+                lT2.Location = new Point(S(14), S(84));
                 lT2.AutoSize = true;
                 gThanks.Controls.Add(lT2);
 
                 LinkLabel lnk2 = new LinkLabel();
                 lnk2.Text = "https://github.com/Veloursfive/NovaFSR";
-                lnk2.Location = new Point(26, 104);
+                lnk2.Location = new Point(S(26), S(108));
                 lnk2.AutoSize = true;
                 lnk2.LinkClicked += delegate { OpenUrl("https://github.com/Veloursfive/NovaFSR"); };
                 gThanks.Controls.Add(lnk2);
@@ -4064,16 +4110,18 @@ namespace XiaoXiFSR4Swap
                 Label lLic = new Label();
                 lLic.Text = "本项目遵循 GNU GPL-3.0 开源协议，仅供兼容性研究与学习使用。";
                 lLic.ForeColor = Color.FromArgb(110, 116, 126);
-                lLic.Location = new Point(14, 132);
+                lLic.Location = new Point(S(14), S(138));
                 lLic.AutoSize = true;
                 gThanks.Controls.Add(lLic);
 
-                Button btnOk = MakeButton("我知道了", 470, 452, 96, 32, Color.FromArgb(0, 120, 212), Color.White);
+                Button btnOk = MakeButton("我知道了", 488, 474, 98, 34, Color.FromArgb(0, 120, 212), Color.White);
                 btnOk.DialogResult = DialogResult.OK;
                 dlg.Controls.Add(btnOk);
                 dlg.AcceptButton = btnOk;
                 dlg.CancelButton = btnOk;
 
+                dlg.ResumeLayout(false);
+                dlg.PerformLayout();
                 dlg.ShowDialog(this);
             }
         }
