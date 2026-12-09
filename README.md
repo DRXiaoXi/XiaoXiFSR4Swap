@@ -1,6 +1,6 @@
 # XiaoXiFSR4Swap · 三角洲行动 FSR4 工具
 
-- **当前版本**：`v1.4.0`
+- **当前版本**：`v1.4.1`
 - **作者**：逐梦之子-晓夕（B站主页：[https://space.bilibili.com/630440925](https://space.bilibili.com/630440925)）
 - **GitHub 开源仓库**：[https://github.com/DRXiaoXi/XiaoXiFSR4Swap](https://github.com/DRXiaoXi/XiaoXiFSR4Swap)
 - **开源协议**：GNU General Public License v3.0（详见 [LICENSE](LICENSE)）
@@ -17,12 +17,12 @@
 
 ## 0. 安装 / 卸载
 
-- **安装包**：在 [Releases](https://github.com/DRXiaoXi/XiaoXiFSR4Swap/releases) 下载 `XiaoXiFSR4Swap-Setup-1.4.0.exe`（约 29.2 MB），双击 → 选安装位置（默认 `D:\Tools\XiaoXiFSR4Swap`）→ 安装。
+- **安装包**：在 [Releases](https://github.com/DRXiaoXi/XiaoXiFSR4Swap/releases) 下载 `XiaoXiFSR4Swap-Setup-1.4.1.exe`（约 29.2 MB），双击 → 选安装位置（默认 `D:\Tools\XiaoXiFSR4Swap`）→ 安装。
   默认创建桌面快捷方式、开始菜单项，并注册到「设置 → 应用」。
 - **内置 FSR 文件**（安装后落在 `<安装目录>\fsr\`）：
   - `4.1.1 官方签名 (RX 9000 专用)`：`amd_fidelityfx_upscaler_dx12.dll`（27.4 MB，AMD 官方签名）。
   - 安装界面或主程序内也可自行添加其它本地 FSR DLL。
-- **静默安装**：`XiaoXiFSR4Swap-Setup-1.4.0.exe /S /D=D:\Tools\XiaoXiFSR4Swap`
+- **静默安装**：`XiaoXiFSR4Swap-Setup-1.4.1.exe /S /D=D:\Tools\XiaoXiFSR4Swap`
 - **卸载**：开始菜单 → 「XiaoXiFSR4Swap 卸载」，或「设置 → 应用 → XiaoXiFSR4Swap → 卸载」。
   卸载前会**自动还原游戏目录里的原版 DLL**，如启用了驱动补丁也会一并触发提权恢复原版驱动，再清理快捷方式与注册表。
 
@@ -63,7 +63,10 @@
 ### 核心能力
 
 - **P2 + P3 双重修补**：从系统注册表精准定位活动 `amdxcffx64.dll`，应用 P2 公钥校验绕过与 **P3 三角洲 `PPTZeroCopy` 防闪退内核修复**（扩展封装体至 `0x6B200` + 23 字节 `.text` 跳板 + 重算 PE CheckSum）；
-- **安全备份与恢复**：备份原版驱动文件与精确 SDDL 权限，支持 Restart Manager 占用进程检测；
+- **双地防丢备份 + 多级自动救砖**：
+  - 驱动原版与状态文件主存 `C:\ProgramData\XiaoXiFSR4Swap\driver-patch\`，同步镜像到程序目录并保留 `.bak` 原子冗余，挪动目录或清理下载文件夹不丢记录；
+  - 若状态或备份意外丢失，点击「恢复原版驱动」或 **「驱动救砖 / 找回原版」** 可自动按顺序扫描双地备份、NovaFSR 备份目录与 **`C:\AMD\` 官方驱动安装解压缓存**，经 **版本号 + `WinVerifyTrust` 官方数字签名 + 未修改原版 PE 字节** 三重校验后安全写回并还原 SDDL 权限；
+  - 支持手动指定同版本原版 `amdxcffx64.dll` / `.orig.dll` 校验救砖。
 - **开机自愈**：可选注册 `SYSTEM` 计划任务（`\XiaoXiFSR4Swap_BootSelfHeal`），防止异常重启或黑屏掉驱动。
 
 > ⚠️ 修改 DriverStore 会使 `amdxcffx64.dll` 临时失去官方数字签名（需管理员权限）。游玩结束后可随时点击「恢复原版驱动」一键复原，且**请勿与方案①同时使用**。
@@ -81,7 +84,8 @@ XiaoXiFSR4Swap.exe --arm                                        # 立即替换�
 XiaoXiFSR4Swap.exe --gamedir "D:\...\DeltaForce(2001918)"       # 指定游戏目录
 XiaoXiFSR4Swap.exe --source  "D:\...\amd_fidelityfx_upscaler_dx12.dll"
 XiaoXiFSR4Swap.exe --stage   "D:\XiaoXiFSR4Swap\stage"          # 指定同卷暂存目录
-XiaoXiFSR4Swap.exe --driver-patch status|apply|restore|recover  # 查看/启用/恢复/自愈 NovaFSR 驱动补丁
+XiaoXiFSR4Swap.exe --driver-patch status|apply|restore|recover|rescue # 查看/启用/恢复/自愈/多级救砖 NovaFSR 驱动补丁
+XiaoXiFSR4Swap.exe --driver-patch rescue --rescue-file "<原版dll>"    # 手动指定同版本官方原版 amdxcffx64.dll 校验救砖
 XiaoXiFSR4Swap.exe --wu-driver status|block|restore             # 查看/禁止/恢复 Windows 自动更新显卡驱动
 XiaoXiFSR4Swap.exe --clear-cache                                # 清理三角洲 PSOCache 与 AMD 着色器缓存
 ```

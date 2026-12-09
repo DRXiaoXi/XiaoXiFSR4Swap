@@ -25,8 +25,8 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("XiaoXiFSR4Swap")]
 [assembly: AssemblyCompany("逐梦之子-晓夕")]
 [assembly: AssemblyCopyright("Copyright (c) 逐梦之子-晓夕 · GNU GPL-3.0")]
-[assembly: AssemblyVersion("1.4.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyFileVersion("1.4.1.0")]
 
 namespace XiaoXiFSR4Swap
 {
@@ -491,6 +491,107 @@ namespace XiaoXiFSR4Swap
             ApplyFileSddl(filePath, "O:BAD:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;0x1200a9;;;BU)");
         }
 
+        // ── WinVerifyTrust 官方数字签名核验（救砖与恢复后校验） ──
+        private const uint WTD_UI_NONE = 2;
+        private const uint WTD_REVOKE_NONE = 0;
+        private const uint WTD_CHOICE_FILE = 1;
+        private const uint WTD_STATEACTION_VERIFY = 1;
+        private const uint WTD_STATEACTION_CLOSE = 2;
+        private const uint WTD_REVOCATION_CHECK_NONE = 0x00000010;
+        private const uint WTD_CACHE_ONLY_URL_RETRIEVAL = 0x00000004;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct WINTRUST_FILE_INFO
+        {
+            public uint cbStruct;
+            public string pcwszFilePath;
+            public IntPtr hFile;
+            public IntPtr pgKnownSubject;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct WINTRUST_DATA
+        {
+            public uint cbStruct;
+            public IntPtr pPolicyCallbackData;
+            public IntPtr pSIPClientData;
+            public uint dwUIChoice;
+            public uint fdwRevocationChecks;
+            public uint dwUnionChoice;
+            public IntPtr pFile;
+            public uint dwStateAction;
+            public IntPtr hWVTStateData;
+            public IntPtr pwszURLReference;
+            public uint dwProvFlags;
+            public uint dwUIContext;
+        }
+
+        [DllImport("wintrust.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern int WinVerifyTrust(IntPtr hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid pgActionID, ref WINTRUST_DATA pWVTData);
+
+        public static bool VerifyAuthenticodeSignature(string filePath, out string statusText)
+        {
+            statusText = "未知";
+            if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
+            {
+                statusText = "文件不存在";
+                return false;
+            }
+            IntPtr pFileInfo = IntPtr.Zero;
+            WINTRUST_DATA wtd = new WINTRUST_DATA();
+            Guid actionId = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
+            try
+            {
+                WINTRUST_FILE_INFO fi = new WINTRUST_FILE_INFO();
+                fi.cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_FILE_INFO));
+                fi.pcwszFilePath = filePath;
+                fi.hFile = IntPtr.Zero;
+                fi.pgKnownSubject = IntPtr.Zero;
+
+                pFileInfo = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(WINTRUST_FILE_INFO)));
+                Marshal.StructureToPtr(fi, pFileInfo, false);
+
+                wtd.cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_DATA));
+                wtd.dwUIChoice = WTD_UI_NONE;
+                wtd.fdwRevocationChecks = WTD_REVOKE_NONE;
+                wtd.dwUnionChoice = WTD_CHOICE_FILE;
+                wtd.pFile = pFileInfo;
+                wtd.dwStateAction = WTD_STATEACTION_VERIFY;
+                wtd.dwProvFlags = WTD_REVOCATION_CHECK_NONE | WTD_CACHE_ONLY_URL_RETRIEVAL;
+
+                int hr = WinVerifyTrust(IntPtr.Zero, actionId, ref wtd);
+                if (hr == 0)
+                {
+                    statusText = "官方数字签名有效";
+                    return true;
+                }
+                statusText = string.Format("签名无效 (0x{0:X8})", hr);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                statusText = "签名校验异常：" + ex.Message;
+                return false;
+            }
+            finally
+            {
+                try
+                {
+                    if (wtd.hWVTStateData != IntPtr.Zero)
+                    {
+                        wtd.dwStateAction = WTD_STATEACTION_CLOSE;
+                        WinVerifyTrust(IntPtr.Zero, actionId, ref wtd);
+                    }
+                }
+                catch { }
+                if (pFileInfo != IntPtr.Zero)
+                {
+                    try { Marshal.DestroyStructure(pFileInfo, typeof(WINTRUST_FILE_INFO)); } catch { }
+                    Marshal.FreeHGlobal(pFileInfo);
+                }
+            }
+        }
+
         // ── 重算标准 PE OptionalHeader.CheckSum ──
         public static bool TryComputePeCheckSum(Stream stream, out int checkSumOff, out uint newCheckSum)
         {
@@ -580,6 +681,18 @@ namespace XiaoXiFSR4Swap
             return Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
                 "XiaoXiFSR4Swap", "driver-patch");
+        }
+
+        public static string LocalMirrorBackupDir()
+        {
+            try
+            {
+                string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+                if (!string.IsNullOrEmpty(baseDir))
+                    return Path.Combine(baseDir, "driver-patch-backup");
+            }
+            catch { }
+            return null;
         }
 
         public static string MetadataPath(string backupDir)
@@ -1029,22 +1142,100 @@ namespace XiaoXiFSR4Swap
             return false;
         }
 
-        public static DriverPatchMeta ReadMeta(string backupDir)
+        private static DriverPatchMeta TryReadMetaFile(string path)
         {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+            for (int i = 0; i < 4; i++)
+            {
+                try
+                {
+                    using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (StreamReader sr = new StreamReader(fs, Encoding.UTF8, true))
+                    {
+                        string text = sr.ReadToEnd();
+                        if (!string.IsNullOrEmpty(text))
+                            return new JavaScriptSerializer().Deserialize<DriverPatchMeta>(text);
+                    }
+                }
+                catch { Thread.Sleep(60); }
+            }
+            return null;
+        }
+
+        private static void WriteAtomicDurable(string path, string content)
+        {
+            string dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string tmp = path + ".tmp." + Guid.NewGuid().ToString("N");
             try
             {
-                string p = MetadataPath(backupDir);
-                if (!File.Exists(p)) return null;
-                return new JavaScriptSerializer().Deserialize<DriverPatchMeta>(File.ReadAllText(p, Encoding.UTF8));
+                using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    byte[] data = new UTF8Encoding(true).GetBytes(content);
+                    fs.Write(data, 0, data.Length);
+                    fs.Flush(true);
+                }
+                File.Copy(tmp, path, true);
+                try { File.Copy(tmp, path + ".bak", true); } catch { }
             }
-            catch { return null; }
+            finally
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
+        }
+
+        public static DriverPatchMeta ReadMeta(string backupDir)
+        {
+            bool useDefault = string.IsNullOrEmpty(backupDir);
+            string primary = MetadataPath(backupDir);
+            DriverPatchMeta m = TryReadMetaFile(primary);
+            if (m != null) return m;
+
+            m = TryReadMetaFile(primary + ".bak");
+            if (m != null)
+            {
+                try { WriteAtomicDurable(primary, new JavaScriptSerializer().Serialize(m)); } catch { }
+                return m;
+            }
+
+            if (useDefault)
+            {
+                string mirrorDir = LocalMirrorBackupDir();
+                if (!string.IsNullOrEmpty(mirrorDir))
+                {
+                    string mp = Path.Combine(mirrorDir, "last-patch.json");
+                    m = TryReadMetaFile(mp);
+                    if (m == null) m = TryReadMetaFile(mp + ".bak");
+                    if (m != null)
+                    {
+                        try { WriteAtomicDurable(primary, new JavaScriptSerializer().Serialize(m)); } catch { }
+                        return m;
+                    }
+                }
+            }
+            return null;
         }
 
         private static void WriteMeta(string backupDir, DriverPatchMeta meta)
         {
-            string dir = string.IsNullOrEmpty(backupDir) ? DefaultBackupDir() : backupDir;
-            Directory.CreateDirectory(dir);
-            File.WriteAllText(MetadataPath(dir), new JavaScriptSerializer().Serialize(meta), new UTF8Encoding(true));
+            bool useDefault = string.IsNullOrEmpty(backupDir);
+            string dir = useDefault ? DefaultBackupDir() : backupDir;
+            string json = new JavaScriptSerializer().Serialize(meta);
+            WriteAtomicDurable(MetadataPath(dir), json);
+
+            if (useDefault)
+            {
+                try
+                {
+                    string mirrorDir = LocalMirrorBackupDir();
+                    if (!string.IsNullOrEmpty(mirrorDir) &&
+                        !string.Equals(Path.GetFullPath(mirrorDir), Path.GetFullPath(dir), StringComparison.OrdinalIgnoreCase))
+                    {
+                        WriteAtomicDurable(Path.Combine(mirrorDir, "last-patch.json"), json);
+                    }
+                }
+                catch { }
+            }
         }
 
         private static bool RunTool(string file, string args, out string output)
@@ -1164,10 +1355,24 @@ namespace XiaoXiFSR4Swap
                     if (already || (metaMatchesTarget && string.Equals(info.Sha256, meta.PatchedHash, StringComparison.OrdinalIgnoreCase)))
                     {
                         bool hasBackup = metaMatchesTarget && !string.IsNullOrEmpty(meta.BackupPath) && File.Exists(meta.BackupPath);
+                        if (!hasBackup && metaMatchesTarget && !string.IsNullOrEmpty(meta.BackupPath))
+                        {
+                            // 检查程序目录镜像备份是否存在
+                            string mirrorDir = LocalMirrorBackupDir();
+                            if (!string.IsNullOrEmpty(mirrorDir))
+                            {
+                                string mirrorFile = Path.Combine(mirrorDir, Path.GetFileName(meta.BackupPath));
+                                if (File.Exists(mirrorFile))
+                                {
+                                    info.BackupPath = mirrorFile;
+                                    hasBackup = true;
+                                }
+                            }
+                        }
                         info.State = hasBackup ? DriverPatchState.Patched : DriverPatchState.PatchedNoBackup;
                         string p3Tag = (info.CrashFix != null && info.CrashFix.AlreadyPatched) ? " + P3 防闪退 ✓" : "（仅 P2）";
                         info.StateText = string.Format("已启用驱动补丁{0} · v{1}{2}",
-                            p3Tag, info.FileVersion, hasBackup ? "" : "（无本工具备份）");
+                            p3Tag, info.FileVersion, hasBackup ? "" : "（无本机记录 · 支持多级救砖恢复）");
                     }
                     else
                     {
@@ -1241,7 +1446,7 @@ namespace XiaoXiFSR4Swap
             string verTag = safeVer.Length > 0 ? safeVer.ToString() : "unknown";
             string backupPath = Path.Combine(backupDir, "amdxcffx64." + verTag + "." + origSha.Substring(0, 16) + ".orig.dll");
 
-            // 2. 备份原版驱动并复核 SHA256
+            // 2. 备份原版驱动并复核 SHA256（主存 ProgramData + 镜像到程序目录防丢）
             try
             {
                 Directory.CreateDirectory(backupDir);
@@ -1250,6 +1455,21 @@ namespace XiaoXiFSR4Swap
                 {
                     msg = "现有原始备份的 SHA256 与当前驱动不一致，已停止写入以防数据损坏。";
                     return false;
+                }
+                if (string.IsNullOrEmpty(overrideBackupDir))
+                {
+                    try
+                    {
+                        string mirrorDir = LocalMirrorBackupDir();
+                        if (!string.IsNullOrEmpty(mirrorDir) &&
+                            !string.Equals(Path.GetFullPath(mirrorDir), Path.GetFullPath(backupDir), StringComparison.OrdinalIgnoreCase))
+                        {
+                            Directory.CreateDirectory(mirrorDir);
+                            string mirrorPath = Path.Combine(mirrorDir, Path.GetFileName(backupPath));
+                            if (!File.Exists(mirrorPath)) File.Copy(backupPath, mirrorPath, false);
+                        }
+                    }
+                    catch { }
                 }
             }
             catch (Exception ex) { msg = "创建驱动原始备份失败：" + ex.Message; return false; }
@@ -1284,7 +1504,7 @@ namespace XiaoXiFSR4Swap
                 if (!ArmBootRecoveryTask(out taskErr)) { msg = taskErr; return false; }
                 meta.BootTaskArmed = true;
             }
-            WriteMeta(backupDir, meta);
+            WriteMeta(overrideBackupDir, meta);
 
             // 5. 写入 P2 (+ P3 三角洲 0x6B200 封装体与 23 字节跳板) + 重算 PE CheckSum
             bool wrote = false;
@@ -1354,7 +1574,7 @@ namespace XiaoXiFSR4Swap
                 {
                     meta.PendingRecovery = false;
                     meta.BootTaskArmed = false;
-                    WriteMeta(backupDir, meta);
+                    WriteMeta(overrideBackupDir, meta);
                     if (isSystemFile) DisarmBootRecoveryTask();
                 }
                 List<string> nowLocks = DriverWin32.GetLockingProcesses(target);
@@ -1384,7 +1604,7 @@ namespace XiaoXiFSR4Swap
             }
 
             meta.PatchedHash = post.Sha256;
-            WriteMeta(backupDir, meta);
+            WriteMeta(overrideBackupDir, meta);
 
             msg = string.Format("NovaFSR 驱动补丁已生效 ✓（v{0}{1}{2}）",
                 ver,
@@ -1394,16 +1614,449 @@ namespace XiaoXiFSR4Swap
             return true;
         }
 
+        // ── 多重自动救砖：收集候选备份目录 + 扫描 C:\AMD 官方缓存 + 三重校验 ──
+        private static string TryReadTaskExeDir(string taskName)
+        {
+            try
+            {
+                string output;
+                if (RunTool(Path.Combine(Environment.SystemDirectory, "schtasks.exe"),
+                    "/Query /TN \"" + taskName + "\" /XML", out output) && !string.IsNullOrEmpty(output))
+                {
+                    int a = output.IndexOf("<Command>", StringComparison.OrdinalIgnoreCase);
+                    int b = a >= 0 ? output.IndexOf("</Command>", a, StringComparison.OrdinalIgnoreCase) : -1;
+                    if (a >= 0 && b > a)
+                    {
+                        string cmd = output.Substring(a + 9, b - a - 9).Trim();
+                        cmd = cmd.Replace("&amp;", "&").Replace("&lt;", "<").Replace("&gt;", ">").Replace("&quot;", "\"").Trim('"');
+                        string dir = Path.GetDirectoryName(cmd);
+                        if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) return dir;
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static List<string> CollectCandidateBackupDirs(string extraBackupDir)
+        {
+            List<string> list = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            Action<string> addDir = delegate(string d)
+            {
+                if (string.IsNullOrEmpty(d)) return;
+                try
+                {
+                    string full = Path.GetFullPath(d).TrimEnd('\\');
+                    if (seen.Add(full) && Directory.Exists(full)) list.Add(full);
+                }
+                catch { }
+            };
+
+            if (!string.IsNullOrEmpty(extraBackupDir)) addDir(extraBackupDir);
+            addDir(DefaultBackupDir());
+            addDir(LocalMirrorBackupDir());
+
+            // 跨工具兜底：扫描 NovaFSR 持久化备份目录与开机自愈任务目录
+            try
+            {
+                string progData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+                if (!string.IsNullOrEmpty(progData))
+                    addDir(Path.Combine(progData, @"NovaFSR\backups"));
+            }
+            catch { }
+
+            string[] tasks = new string[] { BootTaskName, @"\NovaFSR_BootSelfHeal" };
+            foreach (string tn in tasks)
+            {
+                string td = TryReadTaskExeDir(tn);
+                if (!string.IsNullOrEmpty(td))
+                {
+                    addDir(Path.Combine(td, "driver-patch-backup"));
+                    addDir(Path.Combine(td, "backups"));
+                    addDir(Path.Combine(td, "backup"));
+                }
+            }
+
+            // 扫描程序相邻目录与常见用户目录中的旧版工具备份（深度 <= 2）
+            List<string> roots = new List<string>();
+            try
+            {
+                string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+                if (!string.IsNullOrEmpty(baseDir))
+                {
+                    DirectoryInfo p1 = Directory.GetParent(baseDir.TrimEnd('\\'));
+                    if (p1 != null)
+                    {
+                        roots.Add(p1.FullName);
+                        if (p1.Parent != null) roots.Add(p1.Parent.FullName);
+                    }
+                }
+            }
+            catch { }
+            try { roots.Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)); } catch { }
+            try { roots.Add(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)); } catch { }
+            try
+            {
+                string up = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (!string.IsNullOrEmpty(up)) roots.Add(Path.Combine(up, "Downloads"));
+            }
+            catch { }
+
+            HashSet<string> visitedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string[] subNames = new string[] { "driver-patch-backup", "driver-patch", "backups", "backup" };
+            foreach (string r in roots)
+            {
+                if (string.IsNullOrEmpty(r) || !Directory.Exists(r)) continue;
+                string fr;
+                try { fr = Path.GetFullPath(r); } catch { continue; }
+                if (!visitedRoots.Add(fr)) continue;
+                try
+                {
+                    foreach (string sub in Directory.GetDirectories(fr))
+                    {
+                        string name = Path.GetFileName(sub) ?? "";
+                        if (name.IndexOf("fsr", StringComparison.OrdinalIgnoreCase) < 0 &&
+                            name.IndexOf("novafsr", StringComparison.OrdinalIgnoreCase) < 0 &&
+                            name.IndexOf("xiaoxi", StringComparison.OrdinalIgnoreCase) < 0)
+                            continue;
+                        foreach (string sn in subNames) addDir(Path.Combine(sub, sn));
+                        try
+                        {
+                            foreach (string sub2 in Directory.GetDirectories(sub))
+                            {
+                                foreach (string sn in subNames) addDir(Path.Combine(sub2, sn));
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+            return list;
+        }
+
+        private static string SanitizeVersionTag(string ver)
+        {
+            if (string.IsNullOrEmpty(ver)) return "";
+            StringBuilder sb = new StringBuilder();
+            foreach (char ch in ver)
+            {
+                if ((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '.' || ch == '_' || ch == '-')
+                    sb.Append(ch);
+                else sb.Append('_');
+            }
+            return sb.ToString();
+        }
+
+        private static bool IsValidOriginalCandidate(string candidatePath, string targetVer, string safeVer, bool allowPlainName, bool requireSignature, out string rejectReason)
+        {
+            rejectReason = null;
+            try
+            {
+                if (string.IsNullOrEmpty(candidatePath) || !File.Exists(candidatePath))
+                {
+                    rejectReason = "文件不存在";
+                    return false;
+                }
+                string fname = Path.GetFileName(candidatePath) ?? "";
+                string fVer = Engine.VersionOf(candidatePath);
+                if (fVer == "-") fVer = "";
+
+                bool verMatch = !string.IsNullOrEmpty(targetVer) &&
+                    string.Equals(fVer, targetVer, StringComparison.OrdinalIgnoreCase);
+                if (!verMatch && !allowPlainName && !string.IsNullOrEmpty(safeVer))
+                    verMatch = fname.IndexOf("." + safeVer + ".", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!verMatch && string.IsNullOrEmpty(targetVer))
+                    verMatch = true;
+
+                if (!verMatch)
+                {
+                    rejectReason = string.Format("版本号不匹配（当前驱动 v{0}，所选文件 v{1}）", targetVer, string.IsNullOrEmpty(fVer) ? "未知" : fVer);
+                    return false;
+                }
+
+                if (requireSignature)
+                {
+                    string sigStatus;
+                    if (!DriverWin32.VerifyAuthenticodeSignature(candidatePath, out sigStatus))
+                    {
+                        rejectReason = "未通过官方数字签名校验（" + sigStatus + "）";
+                        return false;
+                    }
+                }
+
+                byte[] bytes = File.ReadAllBytes(candidatePath);
+                List<PeSectionRange> execSections = GetExecutableSections(bytes);
+                int off; bool already; string method; byte[] origB; byte[] patchB; string err;
+                if (!ScanP2(bytes, execSections, out off, out already, out method, out origB, out patchB, out err) || already)
+                {
+                    rejectReason = "所选文件并非未修改的官方原版 amdxcffx64.dll";
+                    return false;
+                }
+                DeltaForceCrashFixSite cf = ScanDeltaForceCrashFix(bytes, execSections);
+                if (cf != null && cf.AlreadyPatched)
+                {
+                    rejectReason = "所选文件已包含 P3 补丁，并非原版文件";
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                rejectReason = "校验异常：" + ex.Message;
+                return false;
+            }
+        }
+
+        private static void SearchAmdCacheRecursive(string dir, int depth, int maxDepth, string targetVer, string safeVer, bool requireSignature, List<string> found)
+        {
+            if (depth > maxDepth || found.Count > 0) return;
+            try
+            {
+                string direct = Path.Combine(dir, "amdxcffx64.dll");
+                string reason;
+                if (File.Exists(direct) && IsValidOriginalCandidate(direct, targetVer, safeVer, true, requireSignature, out reason))
+                {
+                    found.Add(direct);
+                    return;
+                }
+                foreach (string sub in Directory.GetDirectories(dir))
+                {
+                    if (found.Count > 0) return;
+                    if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) != 0) continue;
+                    SearchAmdCacheRecursive(sub, depth + 1, maxDepth, targetVer, safeVer, requireSignature, found);
+                }
+            }
+            catch { }
+        }
+
+        public static string FindMatchingOriginalBackup(string targetDllPath, string extraBackupDir, bool includeAmdCache, out string sourceLabel)
+        {
+            sourceLabel = null;
+            if (string.IsNullOrEmpty(targetDllPath) || !File.Exists(targetDllPath)) return null;
+
+            bool requireSig = IsUnderWindowsDir(targetDllPath);
+            string targetVer = Engine.VersionOf(targetDllPath);
+            if (targetVer == "-") targetVer = "";
+            string safeVer = SanitizeVersionTag(targetVer);
+
+            List<string> matched = new List<string>();
+            foreach (string dir in CollectCandidateBackupDirs(extraBackupDir))
+            {
+                string[] files;
+                try { files = Directory.GetFiles(dir, "amdxcffx64.*.orig.dll"); }
+                catch { continue; }
+                foreach (string f in files)
+                {
+                    string reason;
+                    if (IsValidOriginalCandidate(f, targetVer, safeVer, false, requireSig, out reason))
+                        matched.Add(f);
+                }
+            }
+
+            if (matched.Count > 0)
+            {
+                string best = matched[0];
+                DateTime bestTime = File.GetLastWriteTimeUtc(best);
+                for (int i = 1; i < matched.Count; i++)
+                {
+                    DateTime t = File.GetLastWriteTimeUtc(matched[i]);
+                    if (t > bestTime) { best = matched[i]; bestTime = t; }
+                }
+                if (best.IndexOf("NovaFSR", StringComparison.OrdinalIgnoreCase) >= 0)
+                    sourceLabel = "NovaFSR 原版备份目录";
+                else if (best.IndexOf("driver-patch-backup", StringComparison.OrdinalIgnoreCase) >= 0)
+                    sourceLabel = "程序目录镜像备份";
+                else
+                    sourceLabel = "本地原版备份";
+                return best;
+            }
+
+            if (includeAmdCache)
+            {
+                string amdRoot = @"C:\AMD";
+                if (Directory.Exists(amdRoot))
+                {
+                    List<string> found = new List<string>();
+                    SearchAmdCacheRecursive(amdRoot, 0, 7, targetVer, safeVer, requireSig, found);
+                    if (found.Count > 0)
+                    {
+                        sourceLabel = @"本机 C:\AMD 官方驱动安装缓存";
+                        return found[0];
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static bool ExecuteFallbackRestore(string target, string backupFull, string overrideBackupDir, string sourceLabel, bool isBootRecover, out string msg)
+        {
+            msg = null;
+            bool isSystemFile = IsUnderWindowsDir(target);
+            if (isSystemFile && !IsAdmin())
+            {
+                msg = "需要管理员权限才能恢复系统驱动目录中的 amdxcffx64.dll。";
+                return false;
+            }
+
+            string origSddl = null;
+            DriverPatchMeta meta = ReadMeta(overrideBackupDir);
+            if (meta != null && !string.IsNullOrEmpty(meta.OriginalSddl) &&
+                string.Equals(Path.GetFullPath(meta.TargetPath ?? ""), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
+            {
+                origSddl = meta.OriginalSddl;
+            }
+            if (isSystemFile && string.IsNullOrEmpty(origSddl))
+            {
+                try { origSddl = DriverWin32.CaptureFileSddl(target); } catch { }
+            }
+
+            int retrySecs = isBootRecover ? 20 : 3;
+            DateTime deadline = DateTime.UtcNow.AddSeconds(retrySecs);
+            List<string> locks = DriverWin32.GetLockingProcesses(target);
+            while (locks.Count > 0 && DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(500);
+                locks = DriverWin32.GetLockingProcesses(target);
+            }
+            if (locks.Count > 0)
+            {
+                msg = "驱动文件仍被以下进程占用，请先关闭后重试：\r\n" + string.Join("、", locks.ToArray());
+                return false;
+            }
+
+            string expectedSha = Engine.Sha256(backupFull).ToUpperInvariant();
+            FileAttributes origAttrs = File.GetAttributes(target);
+            try
+            {
+                if (isSystemFile) DriverWin32.GrantTempAdminFullControl(target);
+                if ((origAttrs & FileAttributes.ReadOnly) != 0)
+                    File.SetAttributes(target, origAttrs & ~FileAttributes.ReadOnly);
+                File.Copy(backupFull, target, true);
+            }
+            catch (Exception ex)
+            {
+                msg = "通过" + sourceLabel + "救砖恢复失败：" + ex.Message;
+                return false;
+            }
+            finally
+            {
+                try { File.SetAttributes(target, origAttrs); } catch { }
+                if (isSystemFile && !string.IsNullOrEmpty(origSddl))
+                {
+                    try { DriverWin32.ApplyFileSddl(target, origSddl); } catch { }
+                }
+            }
+
+            if (!string.Equals(Engine.Sha256(target), expectedSha, StringComparison.OrdinalIgnoreCase))
+            {
+                msg = "救砖写回后 SHA256 校验失败，请检查文件状态或重装官方 AMD 驱动。";
+                return false;
+            }
+
+            if (meta != null)
+            {
+                meta.PendingRecovery = false;
+                meta.BootTaskArmed = false;
+                try { WriteMeta(overrideBackupDir, meta); } catch { }
+            }
+            if (isSystemFile) DisarmBootRecoveryTask();
+
+            string sigStatus = "";
+            bool sigOk = isSystemFile ? DriverWin32.VerifyAuthenticodeSignature(target, out sigStatus) : true;
+            msg = sigOk
+                ? "已通过" + sourceLabel + "成功救砖恢复官方原版驱动 ✓（SHA256 与官方数字签名双重校验通过）。"
+                : "已通过" + sourceLabel + "恢复原版字节 ✓（SHA256 校验通过；签名状态：" + sigStatus + "）。";
+            Log.Write("[多级救砖] " + msg + " 来源=" + backupFull, true);
+            return true;
+        }
+
+        private static bool TryRestoreFromDiscoveredBackup(string overrideTarget, string overrideBackupDir, bool isBootRecover, out string msg)
+        {
+            msg = null;
+            string gpu;
+            string target = string.IsNullOrEmpty(overrideTarget) ? ResolveTarget(out gpu) : overrideTarget;
+            if (string.IsNullOrEmpty(target) || !File.Exists(target))
+            {
+                if (string.IsNullOrEmpty(overrideTarget)) DisarmBootRecoveryTask();
+                msg = "未检测到本机 AMD 驱动文件 amdxcffx64.dll，无需恢复。";
+                return true;
+            }
+
+            DriverPatchInfo scan = Inspect(target, overrideBackupDir);
+            if (scan.State == DriverPatchState.Original)
+            {
+                bool isSys = IsUnderWindowsDir(target);
+                string sigText;
+                if (!isSys || DriverWin32.VerifyAuthenticodeSignature(target, out sigText))
+                {
+                    if (isSys) DisarmBootRecoveryTask();
+                    msg = "当前 amdxcffx64.dll 已是官方原版，无需救砖恢复（已清理残留保护状态）。";
+                    return true;
+                }
+            }
+
+            string sourceLabel;
+            string backupFull = FindMatchingOriginalBackup(target, overrideBackupDir, true, out sourceLabel);
+            if (string.IsNullOrEmpty(backupFull) || !File.Exists(backupFull))
+            {
+                // 注意：驱动仍处于已修补状态时绝不解除开机自愈任务
+                msg =
+                    "未在本机备份目录及 C:\\AMD 官方缓存中找到与当前驱动（v" + (scan.FileVersion ?? "未知") + "）匹配的官方原版备份。\r\n\r\n" +
+                    "解决方法：\r\n" +
+                    "1. 点「驱动救砖 / 找回原版」手动选择同版本的原版 amdxcffx64.dll 或 amdxcffx64.*.orig.dll 恢复；\r\n" +
+                    "2. 或重新运行一次 AMD 官方驱动安装包覆盖安装即可 100% 恢复原版。";
+                return false;
+            }
+
+            return ExecuteFallbackRestore(target, backupFull, overrideBackupDir, sourceLabel, isBootRecover, out msg);
+        }
+
+        public static bool RestoreFromManualBackupFile(string overrideTarget, string overrideBackupDir, string backupFilePath, out string msg)
+        {
+            msg = null;
+            string gpu;
+            string target = string.IsNullOrEmpty(overrideTarget) ? ResolveTarget(out gpu) : overrideTarget;
+            if (string.IsNullOrEmpty(target) || !File.Exists(target))
+            {
+                msg = "未定位到本机目标驱动 amdxcffx64.dll。";
+                return false;
+            }
+            if (string.IsNullOrEmpty(backupFilePath) || !File.Exists(backupFilePath))
+            {
+                msg = "所选原版备份文件不存在。";
+                return false;
+            }
+            bool isSystemFile = IsUnderWindowsDir(target);
+            if (isSystemFile && !IsAdmin())
+            {
+                msg = "需要管理员权限才能恢复系统驱动目录中的 amdxcffx64.dll。";
+                return false;
+            }
+
+            string targetVer = Engine.VersionOf(target);
+            if (targetVer == "-") targetVer = "";
+            string safeVer = SanitizeVersionTag(targetVer);
+            string reject;
+            if (!IsValidOriginalCandidate(backupFilePath, targetVer, safeVer, true, isSystemFile, out reject))
+            {
+                msg = "已拒绝写回：" + reject + "。";
+                return false;
+            }
+
+            return ExecuteFallbackRestore(target, backupFilePath, overrideBackupDir, "手动指定原版文件", false, out msg);
+        }
+
         public static bool Restore(string overrideTarget, string overrideBackupDir, bool isBootRecover, out string msg)
         {
             msg = null;
             string backupDir = string.IsNullOrEmpty(overrideBackupDir) ? DefaultBackupDir() : overrideBackupDir;
-            DriverPatchMeta meta = ReadMeta(backupDir);
+            DriverPatchMeta meta = ReadMeta(overrideBackupDir);
             if (meta == null || string.IsNullOrEmpty(meta.TargetPath))
             {
-                if (string.IsNullOrEmpty(overrideTarget)) DisarmBootRecoveryTask();
-                msg = "未找到本工具生成的驱动补丁记录，无需或无法自动恢复。";
-                return false;
+                return TryRestoreFromDiscoveredBackup(overrideTarget, overrideBackupDir, isBootRecover, out msg);
             }
 
             // 检查是否已升级到新版 AMD 驱动目录（绝不用旧备份覆盖新驱动！）
@@ -1414,11 +2067,16 @@ namespace XiaoXiFSR4Swap
                 if (!string.IsNullOrEmpty(active) &&
                     !string.Equals(Path.GetFullPath(active), Path.GetFullPath(meta.TargetPath), StringComparison.OrdinalIgnoreCase))
                 {
+                    DriverPatchInfo activeInfo = Inspect(active, overrideBackupDir);
+                    if (activeInfo.State == DriverPatchState.Patched || activeInfo.State == DriverPatchState.PatchedNoBackup)
+                    {
+                        return TryRestoreFromDiscoveredBackup(active, overrideBackupDir, isBootRecover, out msg);
+                    }
                     meta.PendingRecovery = false;
                     meta.BootTaskArmed = false;
-                    WriteMeta(backupDir, meta);
+                    WriteMeta(overrideBackupDir, meta);
                     DisarmBootRecoveryTask();
-                    msg = "检测到已更新至新版 AMD 驱动，已安全保留新驱动并清理旧补丁记录。";
+                    msg = "检测到已更新至新版 AMD 驱动（v" + activeInfo.FileVersion + "），当前新版驱动为官方原版，已安全保留新驱动并清理旧状态。";
                     Log.Write(msg, true);
                     return true;
                 }
@@ -1436,7 +2094,7 @@ namespace XiaoXiFSR4Swap
             {
                 meta.PendingRecovery = false;
                 meta.BootTaskArmed = false;
-                WriteMeta(backupDir, meta);
+                WriteMeta(overrideBackupDir, meta);
                 if (isSystemFile) DisarmBootRecoveryTask();
                 msg = "旧驱动路径已不存在（可能已被驱动更新清理），已清理恢复状态。";
                 return true;
@@ -1451,27 +2109,39 @@ namespace XiaoXiFSR4Swap
                 }
                 meta.PendingRecovery = false;
                 meta.BootTaskArmed = false;
-                WriteMeta(backupDir, meta);
+                WriteMeta(overrideBackupDir, meta);
                 if (isSystemFile) DisarmBootRecoveryTask();
                 msg = "当前 amdxcffx64.dll 已是官方原版（SHA256 一致），已清理保护状态。";
                 return true;
             }
 
+            // 定位原始备份（若主备份丢失，先尝试镜像备份，再降级到多级自动救砖）
+            string backupFile = meta.BackupPath;
+            if (string.IsNullOrEmpty(backupFile) || !File.Exists(backupFile))
+            {
+                string mirrorDir = LocalMirrorBackupDir();
+                if (!string.IsNullOrEmpty(mirrorDir) && !string.IsNullOrEmpty(backupFile))
+                {
+                    string mf = Path.Combine(mirrorDir, Path.GetFileName(backupFile));
+                    if (File.Exists(mf)) backupFile = mf;
+                }
+            }
+            if (string.IsNullOrEmpty(backupFile) || !File.Exists(backupFile) ||
+                !string.Equals(Engine.Sha256(backupFile), meta.OriginalHash, StringComparison.OrdinalIgnoreCase))
+            {
+                Log.Write("[多级救砖] 原备份缺失或哈希不符，启动自动寻回救砖（含本地镜像 / NovaFSR / C:\\AMD）…", true);
+                return TryRestoreFromDiscoveredBackup(target, overrideBackupDir, isBootRecover, out msg);
+            }
+
             if (!string.IsNullOrEmpty(meta.PatchedHash) &&
                 !string.Equals(curSha, meta.PatchedHash, StringComparison.OrdinalIgnoreCase))
             {
+                DriverPatchInfo curScan = Inspect(target, overrideBackupDir);
+                if (curScan.State == DriverPatchState.Patched || curScan.State == DriverPatchState.PatchedNoBackup)
+                {
+                    return TryRestoreFromDiscoveredBackup(target, overrideBackupDir, isBootRecover, out msg);
+                }
                 msg = "当前驱动文件哈希与原版及补丁记录均不符（可能已更新过驱动），已拒绝盲目覆盖。";
-                return false;
-            }
-
-            if (string.IsNullOrEmpty(meta.BackupPath) || !File.Exists(meta.BackupPath))
-            {
-                msg = "未找到原始驱动备份文件：" + meta.BackupPath + "（请重装官方 AMD 驱动恢复）。";
-                return false;
-            }
-            if (!string.Equals(Engine.Sha256(meta.BackupPath), meta.OriginalHash, StringComparison.OrdinalIgnoreCase))
-            {
-                msg = "备份文件 SHA256 校验失败，已拒绝写回。";
                 return false;
             }
 
@@ -1495,7 +2165,7 @@ namespace XiaoXiFSR4Swap
                 if (isSystemFile) DriverWin32.GrantTempAdminFullControl(target);
                 if ((origAttrs & FileAttributes.ReadOnly) != 0)
                     File.SetAttributes(target, origAttrs & ~FileAttributes.ReadOnly);
-                File.Copy(meta.BackupPath, target, true);
+                File.Copy(backupFile, target, true);
             }
             catch (Exception ex)
             {
@@ -1519,10 +2189,14 @@ namespace XiaoXiFSR4Swap
 
             meta.PendingRecovery = false;
             meta.BootTaskArmed = false;
-            WriteMeta(backupDir, meta);
+            WriteMeta(overrideBackupDir, meta);
             if (isSystemFile) DisarmBootRecoveryTask();
 
-            msg = "原版 amdxcffx64.dll 与原始系统权限已完整恢复 ✓（SHA256 校验通过）。";
+            string sigStatus = "";
+            bool sigOk = isSystemFile ? DriverWin32.VerifyAuthenticodeSignature(target, out sigStatus) : true;
+            msg = sigOk
+                ? "原版 amdxcffx64.dll 与原始系统权限已完整恢复 ✓（SHA256 与官方数字签名双重校验通过）。"
+                : "原版 amdxcffx64.dll 与原始系统权限已恢复 ✓（SHA256 校验通过；签名状态：" + sigStatus + "）。";
             Log.Write(msg, true);
             return true;
         }
@@ -3222,7 +3896,7 @@ namespace XiaoXiFSR4Swap
             return SystemIcons.Application;
         }
 
-        private const string AppVersion = "1.4.0";
+        private const string AppVersion = "1.4.1";
         private const string AuthorName = "逐梦之子-晓夕";
         private const string AuthorBilibiliUrl = "https://space.bilibili.com/630440925";
         private const string ProjectGitHubUrl = "https://github.com/DRXiaoXi/XiaoXiFSR4Swap";
@@ -3517,15 +4191,20 @@ namespace XiaoXiFSR4Swap
             _chkDriverBootHeal.AutoSize = true;
             boxDriver.Controls.Add(_chkDriverBootHeal);
 
-            _btnWuBlock = MakeButton("禁止系统自动更新驱动", 14, 84, 224, 28, Color.FromArgb(240, 244, 250), Color.FromArgb(30, 34, 40));
+            _btnWuBlock = MakeButton("禁止系统自动更新驱动", 14, 84, 198, 28, Color.FromArgb(240, 244, 250), Color.FromArgb(30, 34, 40));
             _btnWuBlock.Click += delegate { ToggleWuDriverBlock(); };
             boxDriver.Controls.Add(_btnWuBlock);
 
-            Button btnClearCache = MakeButton("清理着色器缓存（三角洲 PSOCache + AMD）", 246, 84, 300, 28, Color.FromArgb(240, 248, 244), Color.FromArgb(16, 104, 56));
+            Button btnClearCache = MakeButton("清理着色器缓存（PSOCache+AMD）", 220, 84, 214, 28, Color.FromArgb(240, 248, 244), Color.FromArgb(16, 104, 56));
             btnClearCache.Click += delegate { ClearShaderCachesUi(); };
             boxDriver.Controls.Add(btnClearCache);
 
-            Button btnGuide = MakeButton("DDU 教程与鸣谢名单", 554, 84, 208, 28, Color.FromArgb(250, 245, 255), Color.FromArgb(92, 45, 145));
+            Button btnRescue = MakeButton("驱动救砖 / 找回原版", 442, 84, 152, 28, Color.FromArgb(255, 242, 240), Color.FromArgb(172, 32, 24));
+            btnRescue.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnRescue.Click += delegate { RunDriverRescueUi(); };
+            boxDriver.Controls.Add(btnRescue);
+
+            Button btnGuide = MakeButton("DDU 教程与鸣谢", 602, 84, 160, 28, Color.FromArgb(250, 245, 255), Color.FromArgb(92, 45, 145));
             btnGuide.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnGuide.Click += delegate { ShowCreditsDialog(); };
             boxDriver.Controls.Add(btnGuide);
@@ -3893,7 +4572,8 @@ namespace XiaoXiFSR4Swap
                     _lblDriverStatus.ForeColor = Color.FromArgb(110, 116, 126);
 
                 _btnDriverApply.Enabled = (_driverInfo.State == DriverPatchState.Original);
-                _btnDriverRestore.Enabled = (_driverInfo.State == DriverPatchState.Patched);
+                _btnDriverRestore.Enabled = (_driverInfo.State == DriverPatchState.Patched ||
+                                             _driverInfo.State == DriverPatchState.PatchedNoBackup);
             }
             catch (Exception ex)
             {
@@ -3911,7 +4591,7 @@ namespace XiaoXiFSR4Swap
             bool blocked = DriverPatch.IsWuDriverBlocked();
             if (blocked)
             {
-                _btnWuBlock.Text = "已禁止系统更新驱动 ✓（点击恢复）";
+                _btnWuBlock.Text = "已禁更新驱动 ✓（点击恢复）";
                 _btnWuBlock.BackColor = Color.FromArgb(232, 246, 236);
                 _btnWuBlock.ForeColor = Color.FromArgb(16, 110, 32);
             }
@@ -4137,6 +4817,143 @@ namespace XiaoXiFSR4Swap
             catch { }
         }
 
+        private void RunDriverRescueUi()
+        {
+            string who;
+            if (_engine.IsGameRunning(out who, true))
+            {
+                MessageBox.Show(this, "游戏正在运行（" + who + "），请先退出游戏后再执行驱动救砖恢复。",
+                    "驱动救砖 / 找回原版", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            RefreshDriverStatus();
+            if (_driverInfo == null || string.IsNullOrEmpty(_driverInfo.TargetPath))
+            {
+                MessageBox.Show(this, "未在当前系统检测到 AMD 驱动组件 amdxcffx64.dll。",
+                    "驱动救砖 / 找回原版", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            string curSigText;
+            bool curSigOk = DriverWin32.VerifyAuthenticodeSignature(_driverInfo.TargetPath, out curSigText);
+            if (_driverInfo.State == DriverPatchState.Original && curSigOk)
+            {
+                MessageBox.Show(this,
+                    "当前本机驱动 amdxcffx64.dll（v" + _driverInfo.FileVersion + "）已是未修改的官方原版，且官方数字签名有效，无需救砖！",
+                    "驱动状态正常", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            // 第 1 步：自动扫描双地备份 + NovaFSR 备份 + C:\AMD 官方缓存
+            string srcLabel;
+            string autoFound = DriverPatch.FindMatchingOriginalBackup(_driverInfo.TargetPath, null, true, out srcLabel);
+            string chosenManual = null;
+            string action = "rescue";
+
+            if (!string.IsNullOrEmpty(autoFound))
+            {
+                DialogResult dr = MessageBox.Show(this,
+                    "已自动找到与当前驱动版本（v" + _driverInfo.FileVersion + "）完全匹配且通过官方签名校验的原版文件：\r\n\r\n" +
+                    "• 来源：" + srcLabel + "\r\n" +
+                    "• 路径：" + autoFound + "\r\n\r\n" +
+                    "点击「是」立即自动写回并恢复原始系统权限（SDDL）；\r\n" +
+                    "点击「否」改为手动选择其它原版文件；\r\n" +
+                    "点击「取消」退出。",
+                    "驱动救砖 · 已自动找到原版",
+                    MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (dr == DialogResult.Cancel) return;
+                if (dr == DialogResult.No)
+                {
+                    chosenManual = PickManualRescueFile();
+                    if (string.IsNullOrEmpty(chosenManual)) return;
+                }
+            }
+            else
+            {
+                DialogResult dr = MessageBox.Show(this,
+                    "未在本机备份目录、NovaFSR 备份及 C:\\AMD 官方安装缓存中找到与当前驱动（v" + _driverInfo.FileVersion + "）匹配的官方原版备份。\r\n\r\n" +
+                    "是否手动选择一个同版本的官方原版 amdxcffx64.dll（或 amdxcffx64.*.orig.dll）进行校验救砖？\r\n" +
+                    "（若没有原版文件，也可以直接重新运行一次 AMD 官方驱动安装包覆盖安装恢复。）",
+                    "驱动救砖 · 手动选择原版",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (dr != DialogResult.Yes) return;
+                chosenManual = PickManualRescueFile();
+                if (string.IsNullOrEmpty(chosenManual)) return;
+            }
+
+            string msg;
+            bool ok;
+            if (DriverPatch.IsAdmin())
+            {
+                ok = string.IsNullOrEmpty(chosenManual)
+                    ? DriverPatch.Restore(null, null, false, out msg)
+                    : DriverPatch.RestoreFromManualBackupFile(null, null, chosenManual, out msg);
+            }
+            else
+            {
+                string resFile = Path.Combine(Path.GetTempPath(), "xfsr4-rescue-" + Guid.NewGuid().ToString("N") + ".txt");
+                try
+                {
+                    string extra = string.IsNullOrEmpty(chosenManual) ? "" : (" --rescue-file \"" + chosenManual + "\"");
+                    ProcessStartInfo psi = new ProcessStartInfo();
+                    psi.FileName = Application.ExecutablePath;
+                    psi.Arguments = "--driver-patch " + action + extra + " --driver-result \"" + resFile + "\"";
+                    psi.UseShellExecute = true;
+                    psi.Verb = "runas";
+                    psi.WindowStyle = ProcessWindowStyle.Hidden;
+                    using (Process p = Process.Start(psi))
+                    {
+                        if (p != null) p.WaitForExit(35000);
+                    }
+                    if (File.Exists(resFile))
+                    {
+                        string text = File.ReadAllText(resFile, Encoding.UTF8).Trim();
+                        ok = text.StartsWith("OK|", StringComparison.Ordinal);
+                        msg = text.Length > 3 && (text.StartsWith("OK|") || text.StartsWith("ERR|"))
+                            ? text.Substring(text.IndexOf('|') + 1)
+                            : text;
+                    }
+                    else
+                    {
+                        ok = false;
+                        msg = "提权执行未返回结果，请查看运行日志。";
+                    }
+                }
+                catch (Win32Exception wex)
+                {
+                    ok = false;
+                    msg = wex.NativeErrorCode == 1223 ? "已取消管理员权限授权。" : "提权启动失败：" + wex.Message;
+                }
+                catch (Exception ex)
+                {
+                    ok = false;
+                    msg = "执行失败：" + ex.Message;
+                }
+                finally
+                {
+                    try { if (File.Exists(resFile)) File.Delete(resFile); } catch { }
+                }
+            }
+
+            Log.Write("[驱动多级救砖] " + msg, true);
+            RefreshDriverStatus();
+            MessageBox.Show(this, msg, "驱动救砖 / 找回原版", MessageBoxButtons.OK,
+                ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+
+        private string PickManualRescueFile()
+        {
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Title = "选择与当前驱动同版本的官方原版 amdxcffx64.dll（或 .orig.dll 备份）";
+                dlg.Filter = "AMD 驱动原版文件 (amdxcffx64*.dll)|amdxcffx64*.dll|所有 DLL (*.dll)|*.dll|所有文件 (*.*)|*.*";
+                if (Directory.Exists(@"C:\AMD")) dlg.InitialDirectory = @"C:\AMD";
+                if (dlg.ShowDialog(this) == DialogResult.OK) return dlg.FileName;
+                return null;
+            }
+        }
+
         private void RunDriverPatchAction(bool apply)
         {
             string who;
@@ -4188,10 +5005,13 @@ namespace XiaoXiFSR4Swap
             }
             else
             {
+                string bHint = string.IsNullOrEmpty(_driverInfo.BackupPath)
+                    ? "将自动检索本机双地备份、NovaFSR 备份及 C:\\AMD 官方缓存"
+                    : _driverInfo.BackupPath;
                 string confirm =
                     "即将从备份恢复原版 AMD 驱动文件与原始系统权限（SDDL）：\r\n\r\n" +
                     "• 目标文件：" + _driverInfo.TargetPath + "\r\n" +
-                    "• 原始备份：" + (_driverInfo.BackupPath ?? "-") + "\r\n\r\n" +
+                    "• 恢复来源：" + bHint + "\r\n\r\n" +
                     "请先关闭游戏和 AMD Adrenalin。确定继续吗？";
                 if (MessageBox.Show(this, confirm, "恢复原版 AMD 驱动",
                         MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
@@ -4503,7 +5323,7 @@ namespace XiaoXiFSR4Swap
             Attach();
             bool swap = false, restore = false, watch = false, arm = false, status = false, help = false;
             bool driverEnableP3 = true, driverEnableBootHeal = true, clearCache = false;
-            string driverPatchAction = null, wuDriverAction = null, driverTarget = null, driverBackup = null, driverResult = null;
+            string driverPatchAction = null, wuDriverAction = null, driverTarget = null, driverBackup = null, driverResult = null, rescueFile = null;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -4526,6 +5346,7 @@ namespace XiaoXiFSR4Swap
                 else if (a == "--driver-target" && i + 1 < args.Length) driverTarget = args[++i];
                 else if (a == "--driver-backup" && i + 1 < args.Length) driverBackup = args[++i];
                 else if (a == "--driver-result" && i + 1 < args.Length) driverResult = args[++i];
+                else if (a == "--rescue-file" && i + 1 < args.Length) rescueFile = args[++i];
                 else if (a == "--gamedir" && i + 1 < args.Length) engine.Cfg.GameDir = args[++i];
                 else if (a == "--source" && i + 1 < args.Length) engine.Cfg.SourceDll = args[++i];
                 else if (a == "--variant" && i + 1 < args.Length)
@@ -4545,7 +5366,8 @@ namespace XiaoXiFSR4Swap
                 Console.WriteLine("  --restore                                   立即还原");
                 Console.WriteLine("  --watch                                     监视模式：WeGame 启动游戏自动替换、退出自动还原");
                 Console.WriteLine("  --arm                                       提前替换，游戏退出后自动还原");
-                Console.WriteLine("  --driver-patch status|apply|restore|recover 查看 / 启用 / 恢复 / 开机自愈 NovaFSR 驱动补丁");
+                Console.WriteLine("  --driver-patch status|apply|restore|recover|rescue 查看/启用/恢复/自愈/多级救砖 NovaFSR 驱动补丁");
+                Console.WriteLine("  --rescue-file <文件>                        配合 --driver-patch rescue 指定官方原版 amdxcffx64.dll");
                 Console.WriteLine("  --no-p3 / --no-boot-heal                    启用驱动补丁时跳过 P3 防闪退或开机自愈任务");
                 Console.WriteLine("  --wu-driver status|block|restore            查看 / 禁止 / 恢复 Windows 自动更新显卡驱动");
                 Console.WriteLine("  --clear-cache                               清理三角洲 PSOCache 与 AMD 着色器缓存");
@@ -4606,10 +5428,16 @@ namespace XiaoXiFSR4Swap
                 {
                     ok = DriverPatch.Restore(driverTarget, driverBackup, true, out msg);
                 }
+                else if (driverPatchAction == "rescue")
+                {
+                    ok = string.IsNullOrEmpty(rescueFile)
+                        ? DriverPatch.Restore(driverTarget, driverBackup, false, out msg)
+                        : DriverPatch.RestoreFromManualBackupFile(driverTarget, driverBackup, rescueFile, out msg);
+                }
                 else
                 {
                     ok = false;
-                    msg = "未知驱动补丁动作：" + driverPatchAction + "（支持 status / apply / restore / recover）";
+                    msg = "未知驱动补丁动作：" + driverPatchAction + "（支持 status / apply / restore / recover / rescue）";
                 }
                 Console.WriteLine(msg);
                 if (!string.IsNullOrEmpty(driverResult))

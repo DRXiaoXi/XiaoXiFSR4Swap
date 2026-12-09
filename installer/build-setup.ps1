@@ -28,7 +28,7 @@ foreach ($p in @($csc, $app, $readme, $ico, $manifest, $setup, $FsrSigned)) {
 }
 
 if (-not (Test-Path -LiteralPath $dist)) { New-Item -ItemType Directory -Force -Path $dist | Out-Null }
-$out = Join-Path $dist 'XiaoXiFSR4Swap-Setup-1.4.0.exe'
+$out = Join-Path $dist 'XiaoXiFSR4Swap-Setup-1.4.1.exe'
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
 
 $cscArgs = @(

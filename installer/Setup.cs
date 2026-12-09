@@ -17,15 +17,15 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("三角洲行动 FSR4 工具 安装/卸载程序")]
 [assembly: AssemblyProduct("XiaoXiFSR4Swap")]
 [assembly: AssemblyCompany("逐梦之子-晓夕")]
-[assembly: AssemblyVersion("1.4.0.0")]
-[assembly: AssemblyFileVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyFileVersion("1.4.1.0")]
 
 namespace XiaoXiFSR4SwapSetup
 {
     internal static class Consts
     {
         public const string AppName = "XiaoXiFSR4Swap";
-        public const string Version = "1.4.0";
+        public const string Version = "1.4.1";
         public const string Publisher = "逐梦之子-晓夕";
         public const string AuthorBilibiliUrl = "https://space.bilibili.com/630440925";
         public const string ProjectGitHubUrl = "https://github.com/DRXiaoXi/XiaoXiFSR4Swap";
